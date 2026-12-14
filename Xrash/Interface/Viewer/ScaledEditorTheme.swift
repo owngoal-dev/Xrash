@@ -1,107 +1,111 @@
-import Runestone
-import RunestoneThemeSupport
 import UIKit
+import XrashReport
 
-/// One of Runestone's themes with this app's own font in front of it.
+/// Light (Tomorrow) and Dark (One Dark) viewer palettes scaled with Dynamic Type.
 ///
-/// The themes ship a fixed point size — 14 — and a viewer that ignores Dynamic
-/// Type is a viewer half the people who need this app cannot read. Everything
-/// that is not the font is the base theme's, forwarded, because the palette is
-/// the part worth keeping. Ported from Fila.
-final class ScaledEditorTheme: EditorTheme {
+/// Re-derive whenever the trait collection or text scale changes so the viewer
+/// follows system appearance and accessibility sizes live.
+struct ScaledEditorTheme: Sendable, Equatable {
     static let baseSize: CGFloat = 13
 
     /// Light and dark. Re-derive this whenever the trait collection changes: a
     /// theme chosen once at load leaves the viewer in the wrong palette the
     /// moment the system flips.
     static func theme(for traits: UITraitCollection, scale: CGFloat = 1) -> ScaledEditorTheme {
-        ScaledEditorTheme(
-            base: traits.userInterfaceStyle == .dark ? OneDarkTheme() : TomorrowTheme(),
-            pointSize: UIFontMetrics(forTextStyle: .body)
-                .scaledValue(for: baseSize * scale, compatibleWith: traits),
+        let pointSize = UIFontMetrics(forTextStyle: .body)
+            .scaledValue(for: baseSize * scale, compatibleWith: traits)
+        if traits.userInterfaceStyle == .dark {
+            return ScaledEditorTheme(
+                userInterfaceStyle: .dark,
+                pointSize: pointSize,
+                backgroundColor: rgb(0x282C34),
+                textColor: rgb(0xABB2BF),
+                gutterBackgroundColor: rgb(0x363941),
+                gutterHairlineColor: .opaqueSeparator,
+                lineNumberColor: rgb(0xABB2BF, alpha: 0.5),
+                selectedLineBackgroundColor: rgb(0x363941),
+                selectedLineNumberColor: rgb(0xABB2BF),
+                stringColor: rgb(0x98C379),
+                numberColor: rgb(0xE5C07B),
+                commentColor: rgb(0x787D87)
+            )
+        }
+        return ScaledEditorTheme(
+            userInterfaceStyle: .light,
+            pointSize: pointSize,
+            backgroundColor: rgb(0xFFFFFF),
+            textColor: rgb(0x4D4D4C),
+            gutterBackgroundColor: rgb(0xEFEFEF),
+            gutterHairlineColor: rgb(0x8E908C),
+            lineNumberColor: rgb(0x4D4D4C, alpha: 0.5),
+            selectedLineBackgroundColor: rgb(0xEFEFEF),
+            selectedLineNumberColor: rgb(0x4D4D4C),
+            stringColor: rgb(0x718C00),
+            numberColor: rgb(0xF5871F),
+            commentColor: rgb(0x8E908C)
         )
     }
 
+    let userInterfaceStyle: UIUserInterfaceStyle
     let font: UIFont
     let lineNumberFont: UIFont
+    let backgroundColor: UIColor
+    let textColor: UIColor
+    let gutterBackgroundColor: UIColor
+    let gutterHairlineColor: UIColor
+    let lineNumberColor: UIColor
+    let selectedLineBackgroundColor: UIColor
+    let selectedLineNumberColor: UIColor
+    let stringColor: UIColor
+    let numberColor: UIColor
+    let commentColor: UIColor
 
-    private let base: EditorTheme
-
-    private init(base: EditorTheme, pointSize: CGFloat) {
-        self.base = base
+    private init(
+        userInterfaceStyle: UIUserInterfaceStyle,
+        pointSize: CGFloat,
+        backgroundColor: UIColor,
+        textColor: UIColor,
+        gutterBackgroundColor: UIColor,
+        gutterHairlineColor: UIColor,
+        lineNumberColor: UIColor,
+        selectedLineBackgroundColor: UIColor,
+        selectedLineNumberColor: UIColor,
+        stringColor: UIColor,
+        numberColor: UIColor,
+        commentColor: UIColor
+    ) {
+        self.userInterfaceStyle = userInterfaceStyle
         font = .monospacedSystemFont(ofSize: pointSize, weight: .regular)
         lineNumberFont = .monospacedSystemFont(ofSize: max(9, pointSize - 2), weight: .regular)
+        self.backgroundColor = backgroundColor
+        self.textColor = textColor
+        self.gutterBackgroundColor = gutterBackgroundColor
+        self.gutterHairlineColor = gutterHairlineColor
+        self.lineNumberColor = lineNumberColor
+        self.selectedLineBackgroundColor = selectedLineBackgroundColor
+        self.selectedLineNumberColor = selectedLineNumberColor
+        self.stringColor = stringColor
+        self.numberColor = numberColor
+        self.commentColor = commentColor
     }
 
-    var backgroundColor: UIColor {
-        base.backgroundColor
+    func textColor(for kind: JSONSyntaxTokenKind) -> UIColor {
+        switch kind {
+        case .key, .string:
+            stringColor
+        case .number:
+            numberColor
+        case .comment:
+            commentColor
+        }
     }
 
-    var userInterfaceStyle: UIUserInterfaceStyle {
-        base.userInterfaceStyle
-    }
-
-    var textColor: UIColor {
-        base.textColor
-    }
-
-    var gutterBackgroundColor: UIColor {
-        base.gutterBackgroundColor
-    }
-
-    var gutterHairlineColor: UIColor {
-        base.gutterHairlineColor
-    }
-
-    var gutterHairlineWidth: CGFloat {
-        base.gutterHairlineWidth
-    }
-
-    var lineNumberColor: UIColor {
-        base.lineNumberColor
-    }
-
-    var selectedLineBackgroundColor: UIColor {
-        base.selectedLineBackgroundColor
-    }
-
-    var selectedLinesLineNumberColor: UIColor {
-        base.selectedLinesLineNumberColor
-    }
-
-    var selectedLinesGutterBackgroundColor: UIColor {
-        base.selectedLinesGutterBackgroundColor
-    }
-
-    var invisibleCharactersColor: UIColor {
-        base.invisibleCharactersColor
-    }
-
-    var pageGuideHairlineColor: UIColor {
-        base.pageGuideHairlineColor
-    }
-
-    var pageGuideHairlineWidth: CGFloat {
-        base.pageGuideHairlineWidth
-    }
-
-    var pageGuideBackgroundColor: UIColor {
-        base.pageGuideBackgroundColor
-    }
-
-    var markedTextBackgroundColor: UIColor {
-        base.markedTextBackgroundColor
-    }
-
-    var markedTextBackgroundCornerRadius: CGFloat {
-        base.markedTextBackgroundCornerRadius
-    }
-
-    func textColor(for highlightName: String) -> UIColor? {
-        base.textColor(for: highlightName)
-    }
-
-    func fontTraits(for highlightName: String) -> FontTraits {
-        base.fontTraits(for: highlightName)
+    private static func rgb(_ value: UInt32, alpha: CGFloat = 1) -> UIColor {
+        UIColor(
+            red: CGFloat((value >> 16) & 0xFF) / 255,
+            green: CGFloat((value >> 8) & 0xFF) / 255,
+            blue: CGFloat(value & 0xFF) / 255,
+            alpha: alpha
+        )
     }
 }

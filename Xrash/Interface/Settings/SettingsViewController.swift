@@ -37,22 +37,22 @@ final class SettingsViewController: SelectionTableViewController {
             Section(
                 title: String(localized: "Reports"),
                 footer: nil,
-                rows: [.defaultView, .hiddenProcesses],
+                rows: [.defaultView, .hiddenProcesses]
             ),
             Section(
                 title: String(localized: "Notifications"),
                 footer: ReportFormat.announcementSummary,
-                rows: [.reportNotifications, .notificationCategories],
+                rows: [.reportNotifications, .notificationCategories]
             ),
             Section(
                 title: String(localized: "Cleanup"),
                 footer: nil,
-                rows: [.storage, .deleteAll],
+                rows: [.storage, .deleteAll]
             ),
             Section(
                 title: String(localized: "About"),
                 footer: nil,
-                rows: [.version, .source, .licenses, .welcome],
+                rows: [.version, .source, .licenses, .welcome]
             ),
         ]
     }
@@ -76,23 +76,17 @@ final class SettingsViewController: SelectionTableViewController {
         navigationItem.largeTitleDisplayMode = .always
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
 
-        settings.preferences
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.tableView.reconfigureRows(at: self?.tableView.indexPathsForVisibleRows ?? []) }
-            .store(in: &observers)
-        CrashNotice.shared.daemonAnnounces
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.tableView.reconfigureRows(at: self?.tableView.indexPathsForVisibleRows ?? []) }
-            .store(in: &observers)
-        settings.filter
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.tableView.reconfigureRows(at: self?.tableView.indexPathsForVisibleRows ?? []) }
-            .store(in: &observers)
-        library.summaries
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.tableView.reconfigureRows(at: self?.tableView.indexPathsForVisibleRows ?? []) }
-            .store(in: &observers)
+        Publishers.MergeMany([
+            settings.preferences.map { _ in () }.eraseToAnyPublisher(),
+            CrashNotice.shared.daemonAnnounces.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            settings.filter.map { _ in () }.eraseToAnyPublisher(),
+            library.summaries.map { _ in () }.eraseToAnyPublisher(),
+        ])
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in
+            self?.tableView.reconfigureRows(at: self?.tableView.indexPathsForVisibleRows ?? [])
+        }
+        .store(in: &observers)
     }
 
     // MARK: Table
@@ -125,7 +119,7 @@ final class SettingsViewController: SelectionTableViewController {
         switch row {
         case .defaultView:
             configuration.text = String(localized: "Default View")
-            configuration.secondaryText = label(for: settings.preferences.value.defaultView)
+            configuration.secondaryText = settings.preferences.value.defaultView.title
             cell.accessoryType = .disclosureIndicator
             cell.selectionStyle = .default
         case .hiddenProcesses:
@@ -138,7 +132,7 @@ final class SettingsViewController: SelectionTableViewController {
             configuration.text = String(localized: "Allow Notifications")
             cell.accessoryView = toggle(
                 isOn: settings.preferences.value.notifiesOnNewReports,
-                action: #selector(toggleNotifications),
+                action: #selector(toggleNotifications)
             )
         case .notificationCategories:
             configuration.text = String(localized: "Notification Categories")
@@ -151,7 +145,7 @@ final class SettingsViewController: SelectionTableViewController {
         case .storage:
             configuration.text = String(localized: "Storage Used")
             configuration.secondaryText = ReportFormat.byteCount(
-                library.summaries.value.reduce(0) { $0 + $1.byteCount },
+                library.summaries.value.reduce(0) { $0 + $1.byteCount }
             )
         case .version:
             configuration.text = String(localized: "Version")
@@ -226,8 +220,8 @@ final class SettingsViewController: SelectionTableViewController {
         let alert = AlertViewController(
             title: String.LocalizationValue("Notifications Are Turned Off"),
             message: String.LocalizationValue(
-                "Allow notifications for Xrash in Settings to know when a new report arrives.",
-            ),
+                "Allow notifications for Xrash in Settings to know when a new report arrives."
+            )
         ) { context in
             context.addAction(title: String.LocalizationValue("Cancel")) { context.dispose() }
             context.addAction(title: String.LocalizationValue("Open Settings"), attribute: .accent) {
@@ -246,21 +240,13 @@ final class SettingsViewController: SelectionTableViewController {
         return "\(version) (\(build))"
     }
 
-    private func label(for view: ReportPreferences.DefaultView) -> String {
-        switch view {
-        case .summary: String(localized: "Summary")
-        case .details: String(localized: "Details")
-        case .raw: String(localized: "Raw")
-        }
-    }
-
     // MARK: Choosers
 
     private func defaultViewChooser() -> UIViewController {
         ChoiceViewController(
             title: String(localized: "Default View"),
-            choices: ReportPreferences.DefaultView.allCases.map { (label(for: $0), $0) },
-            selected: settings.preferences.value.defaultView,
+            choices: ReportPreferences.DefaultView.allCases.map { ($0.title, $0) },
+            selected: settings.preferences.value.defaultView
         ) { [weak self] choice in
             self?.settings.changePreferences { $0.defaultView = choice }
         }
@@ -271,14 +257,14 @@ final class SettingsViewController: SelectionTableViewController {
         guard !ids.isEmpty else {
             return presentMessage(
                 String.LocalizationValue("Nothing to Delete"),
-                message: String.LocalizationValue("There are no reports to delete."),
+                message: String.LocalizationValue("There are no reports to delete.")
             )
         }
         let alert = AlertViewController(
             title: String.LocalizationValue("Delete All Reports?"),
             message: String.LocalizationValue(
-                "All reports are deleted. This cannot be undone.",
-            ),
+                "All reports are deleted. This cannot be undone."
+            )
         ) { [weak self] context in
             context.addAction(title: String.LocalizationValue("Cancel")) { context.dispose() }
             context.addAction(title: String.LocalizationValue("Delete All"), attribute: .accent) {
@@ -292,7 +278,7 @@ final class SettingsViewController: SelectionTableViewController {
                     } else {
                         self.presentMessage(
                             String.LocalizationValue("Unable to Delete Some Reports"),
-                            message: String.LocalizationValue("\(failed.count) of the reports could not be deleted."),
+                            message: String.LocalizationValue("\(failed.count) of the reports could not be deleted.")
                         )
                     }
                 }
@@ -313,7 +299,7 @@ private final class ChoiceViewController<Choice: Equatable>: UITableViewControll
         title: String,
         choices: [(String, Choice)],
         selected: Choice,
-        onChoose: @escaping (Choice) -> Void,
+        onChoose: @escaping (Choice) -> Void
     ) {
         self.choices = choices.map { (title: $0.0, value: $0.1) }
         self.selected = selected

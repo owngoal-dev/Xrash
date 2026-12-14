@@ -61,18 +61,11 @@ final class BundleDetailViewController: SelectionTableViewController, UISearchRe
         title = bundle.manifest.primary.summary.processName
         navigationItem.largeTitleDisplayMode = .never
 
-        let search = UISearchController(searchResultsController: nil)
-        search.searchResultsUpdater = self
-        search.obscuresBackgroundDuringPresentation = false
-        search.searchBar.placeholder = String(localized: "Search Reports")
-        navigationItem.searchController = search
-        navigationItem.hidesSearchBarWhenScrolling = true
-        definesPresentationContext = true
+        installSearch(placeholder: String(localized: "Search Reports"))
 
-        tableView.register(BundleReportCell.self, forCellReuseIdentifier: BundleReportCell.reuseIdentifier)
+        tableView.register(ReportRowCell.self, forCellReuseIdentifier: ReportRowCell.reuseIdentifier)
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "plain")
         tableView.register(SavedBundleSummaryCell.self, forCellReuseIdentifier: SavedBundleSummaryCell.reuseIdentifier)
-        tableView.register(CollectedFileCell.self, forCellReuseIdentifier: CollectedFileCell.reuseIdentifier)
         dataSource = SectionedTableDataSource(tableView: tableView) { [weak self] table, indexPath, row in
             self?.cell(for: row, at: indexPath, in: table) ?? UITableViewCell()
         }
@@ -111,7 +104,7 @@ final class BundleDetailViewController: SelectionTableViewController, UISearchRe
                 [Row.message]
                     + (bundle.manifest.deviceModel?.isEmpty == false ? [.device] : [])
                     + (bundle.manifest.osVersion?.isEmpty == false ? [.system] : []),
-                toSection: .about,
+                toSection: .about
             )
         }
         if !matching.isEmpty {
@@ -132,16 +125,13 @@ final class BundleDetailViewController: SelectionTableViewController, UISearchRe
             snapshot.appendSections([.actions])
             snapshot.appendItems(
                 [.share] + (bundle.manifest.pdfPath == nil ? [] : [Row.exportPDF]),
-                toSection: .actions,
+                toSection: .actions
             )
         }
         dataSource.apply(snapshot, animatingDifferences: false)
 
-        tableView.setEmptyState(matching.isEmpty ? .message(
-            symbolName: "magnifyingglass",
-            title: String(localized: "No Results"),
-            description: String(localized: "No report in this bundle matches “\(query)”."),
-            actionTitle: nil,
+        tableView.setEmptyState(matching.isEmpty ? .noResults(
+            String(localized: "No report in this bundle matches “\(query)”.")
         ) : nil)
     }
 
@@ -157,11 +147,11 @@ final class BundleDetailViewController: SelectionTableViewController, UISearchRe
         case .message:
             let cell = table.dequeueReusableCell(
                 withIdentifier: SavedBundleSummaryCell.reuseIdentifier,
-                for: indexPath,
+                for: indexPath
             ) as! SavedBundleSummaryCell
             cell.configure(
                 title: bundle.manifest.title.isEmpty ? bundle.manifest.primary.summary.processName : bundle.manifest.title,
-                notes: bundle.manifest.notes.trimmingCharacters(in: .whitespacesAndNewlines),
+                notes: bundle.manifest.notes.trimmingCharacters(in: .whitespacesAndNewlines)
             )
             return cell
 
@@ -178,72 +168,59 @@ final class BundleDetailViewController: SelectionTableViewController, UISearchRe
 
         case let .member(id):
             let cell = table.dequeueReusableCell(
-                withIdentifier: BundleReportCell.reuseIdentifier,
-                for: indexPath,
-            ) as! BundleReportCell
+                withIdentifier: ReportRowCell.reuseIdentifier,
+                for: indexPath
+            ) as! ReportRowCell
             if let member = members.first(where: { $0.id == id }) {
                 let detail = member.relation.map(RelationText.label) ?? String(localized: "Primary")
-                cell.configure(with: member.summary, detail: detail)
+                cell.configure(with: member.summary, subtitle: detail)
             }
             cell.accessoryType = .disclosureIndicator
             return cell
 
         case .pdf, .binary, .systemFile:
-            let cell = table.dequeueReusableCell(withIdentifier: CollectedFileCell.reuseIdentifier, for: indexPath)
+            let cell = table.dequeueReusableCell(withIdentifier: "plain", for: indexPath)
+            var content = UIListContentConfiguration.valueCell()
+            content.textProperties.lineBreakMode = .byTruncatingMiddle
+            content.secondaryTextProperties.color = .secondaryLabel
             cell.accessoryType = .disclosureIndicator
             cell.selectionStyle = .default
             switch row {
             case .pdf:
-                cell.textLabel?.text = String(localized: "Report.pdf")
-                cell.detailTextLabel?.text = nil
+                content.text = String(localized: "Report.pdf")
             case let .binary(uuid):
                 let binary = bundle.manifest.binaries.first { $0.uuid == uuid }
-                cell.textLabel?.text = (binary?.archivePath as NSString?)?.lastPathComponent ?? uuid
-                cell.detailTextLabel?.text = ReportFormat.byteCount(binary?.byteCount ?? 0)
+                content.text = (binary?.archivePath as NSString?)?.lastPathComponent ?? uuid
+                content.secondaryText = ReportFormat.byteCount(binary?.byteCount ?? 0)
                 cell.accessoryType = .none
                 cell.selectionStyle = .none
             case let .systemFile(name):
                 let file = manifestSystemFiles.first { $0.name == name }
-                cell.textLabel?.text = name
-                cell.detailTextLabel?.text = ReportFormat.byteCount(file?.byteCount ?? 0)
+                content.text = name
+                content.secondaryText = ReportFormat.byteCount(file?.byteCount ?? 0)
             default: break
             }
+            cell.contentConfiguration = content
             return cell
 
         case .share:
-            return action(
-                table,
-                indexPath,
+            let cell = table.dequeueReusableCell(withIdentifier: "plain", for: indexPath)
+            cell.configureAction(
                 title: String(localized: "Share Archive"),
                 symbol: "square.and.arrow.up",
+                tint: view.tintColor
             )
+            return cell
 
         case .exportPDF:
-            return action(
-                table,
-                indexPath,
+            let cell = table.dequeueReusableCell(withIdentifier: "plain", for: indexPath)
+            cell.configureAction(
                 title: String(localized: "Export PDF"),
                 symbol: "arrow.up.doc",
+                tint: view.tintColor
             )
+            return cell
         }
-    }
-
-    private func action(
-        _ table: UITableView,
-        _ indexPath: IndexPath,
-        title: String,
-        symbol: String,
-    ) -> UITableViewCell {
-        let cell = table.dequeueReusableCell(withIdentifier: "plain", for: indexPath)
-        var content = cell.defaultContentConfiguration()
-        content.text = title
-        content.image = UIImage(systemName: symbol)
-        content.textProperties.color = view.tintColor
-        content.imageProperties.tintColor = view.tintColor
-        cell.contentConfiguration = content
-        cell.accessoryType = .none
-        cell.selectionStyle = .default
-        return cell
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
@@ -253,14 +230,14 @@ final class BundleDetailViewController: SelectionTableViewController, UISearchRe
             guard let member = members.first(where: { $0.id == id }) else { return }
             navigationController?.pushViewController(
                 ReportDetailViewController(report: member.report, title: member.summary.processName),
-                animated: true,
+                animated: true
             )
         case let .systemFile(name):
             openSystemFile(named: name)
         case .pdf, .exportPDF:
             openPDF(
                 exporting: item == .exportPDF,
-                from: tableView.cellForRow(at: indexPath),
+                from: tableView.cellForRow(at: indexPath)
             )
         case .share:
             ReportShare.present(bundle, from: self, source: tableView.cellForRow(at: indexPath))
@@ -322,7 +299,7 @@ final class BundleDetailViewController: SelectionTableViewController, UISearchRe
             return SystemStateFile(
                 name: name,
                 url: directory.appendingPathComponent(BundleLayout.systemFile(name: name)),
-                byteCount: declared.byteCount,
+                byteCount: declared.byteCount
             )
         } ?? []
     }

@@ -30,6 +30,28 @@ extension BundleArchiveError: @retroactive LocalizedError {
     }
 }
 
+extension URL {
+    func withSecurityScopedAccess<T>(_ body: () throws -> T) rethrows -> T {
+        let accessing = startAccessingSecurityScopedResource()
+        defer {
+            if accessing {
+                stopAccessingSecurityScopedResource()
+            }
+        }
+        return try body()
+    }
+
+    func withSecurityScopedAccess<T>(_ body: () async throws -> T) async rethrows -> T {
+        let accessing = startAccessingSecurityScopedResource()
+        defer {
+            if accessing {
+                stopAccessingSecurityScopedResource()
+            }
+        }
+        return try await body()
+    }
+}
+
 /// A `.dSYM`, a bare DWARF file, a folder of either — or a zip of any of
 /// them, which is how every release attaches its symbols. `DSYMStore` reads
 /// Mach-O and does not unpack; the unpacking is here, once, for both the Files
@@ -37,19 +59,15 @@ extension BundleArchiveError: @retroactive LocalizedError {
 enum DSYMImport {
     /// How many symbol files went into the store.
     static func run(at url: URL, into store: DSYMStore) throws -> Int {
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer {
-            if accessing {
-                url.stopAccessingSecurityScopedResource()
-            }
-        }
-        guard isZip(url) else { return try store.importDSYM(at: url).count }
+        try url.withSecurityScopedAccess {
+            guard isZip(url) else { return try store.importDSYM(at: url).count }
 
-        let unpacked = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Symbols-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: unpacked) }
-        try BundleArchive.extractZip(url, into: unpacked)
-        return try store.importDSYM(at: unpacked).count
+            let unpacked = FileManager.default.temporaryDirectory
+                .appendingPathComponent("Symbols-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: unpacked) }
+            try BundleArchive.extractZip(url, into: unpacked)
+            return try store.importDSYM(at: unpacked).count
+        }
     }
 
     /// `run` for a caller on the main actor: only a thread to get off, and

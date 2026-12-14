@@ -28,27 +28,21 @@ final class ReportPickerViewController: UITableViewController, UISearchResultsUp
         title = String(localized: "Add Other Report")
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             title: String(localized: "Add"),
-            primaryAction: UIAction { [weak self] _ in self?.add() },
+            primaryAction: UIAction { [weak self] _ in self?.add() }
         )
         navigationItem.rightBarButtonItem?.isEnabled = false
 
-        let search = UISearchController(searchResultsController: nil)
-        search.searchResultsUpdater = self
-        search.obscuresBackgroundDuringPresentation = false
-        search.searchBar.placeholder = String(localized: "Search by process, bundle ID or kind")
-        navigationItem.searchController = search
-        navigationItem.hidesSearchBarWhenScrolling = true
-        definesPresentationContext = true
+        installSearch(placeholder: String(localized: "Search by process, bundle ID or kind"))
 
-        tableView.register(BundleReportCell.self, forCellReuseIdentifier: BundleReportCell.reuseIdentifier)
+        tableView.register(ReportRowCell.self, forCellReuseIdentifier: ReportRowCell.reuseIdentifier)
         tableView.sectionHeaderHeight = 16
         tableView.sectionFooterHeight = .leastNormalMagnitude
         dataSource = UITableViewDiffableDataSource(tableView: tableView) { [weak self] table, indexPath, id in
             let cell = table.dequeueReusableCell(
-                withIdentifier: BundleReportCell.reuseIdentifier,
-                for: indexPath,
+                withIdentifier: ReportRowCell.reuseIdentifier,
+                for: indexPath
             )
-            if let self, let summary = shown[id], let cell = cell as? BundleReportCell {
+            if let self, let summary = shown[id], let cell = cell as? ReportRowCell {
                 cell.configure(with: summary)
                 cell.accessoryType = selected.contains(id) ? .checkmark : .none
             }
@@ -98,14 +92,11 @@ final class ReportPickerViewController: UITableViewController, UISearchResultsUp
                 symbolName: "tray",
                 title: String(localized: "No Reports"),
                 description: String(localized: "There are no other reports to add."),
-                actionTitle: nil,
+                actionTitle: nil
             ))
         } else {
-            tableView.setEmptyState(.message(
-                symbolName: "magnifyingglass",
-                title: String(localized: "No Results"),
-                description: String(localized: "No other reports match “\(query)”. Try a different search."),
-                actionTitle: nil,
+            tableView.setEmptyState(.noResults(
+                String(localized: "No other reports match “\(query)”. Try a different search.")
             ))
         }
     }

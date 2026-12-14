@@ -1,9 +1,8 @@
 import Combine
-import Runestone
-import RunestoneLanguageSupport
 import SnapKit
 import Then
 import UIKit
+import XrashReport
 
 /// A report as text: the classic `.crash` layout, or the `.ips` JSON. Read
 /// only — there is nothing here anybody should be editing, so the keyboard
@@ -14,8 +13,8 @@ final class ReportTextViewController: UIViewController {
         case plain
     }
 
-    /// Past this, tree-sitter's parse of the whole document before the first
-    /// line is drawn is the only thing the grammar contributes.
+    /// Past this, syntax tokenizing and coloring the whole document before the
+    /// first line is drawn is skipped to keep large logs responsive.
     private static let highlightByteLimit = 2 * 1024 * 1024
 
     /// False when this is a segment of `ReportDetailViewController`: the
@@ -81,17 +80,8 @@ final class ReportTextViewController: UIViewController {
             $0.kern = 0.3
             $0.lineHeightMultiplier = 1.2
             $0.gutterMinimumCharacterCount = 3
-            $0.textContainerInset = Self.numberedInsets
-            // A viewer shows the file, not the whitespace inside it.
-            $0.showTabs = false
-            $0.showSpaces = false
-            $0.showNonBreakingSpaces = false
-            $0.showLineBreaks = false
-            $0.showSoftLineBreaks = false
             $0.spellCheckingType = .no
-            $0.lineSelectionDisplayType = .line
             $0.isEditable = false
-            $0.verticalOverscrollFactor = 0
             $0.isLineWrappingEnabled = settings.preferences.value.wrapsLines
             // A long line scrolls sideways, but its indicator draws a grey
             // rule above the bottom bar that reads as a divider.
@@ -124,7 +114,7 @@ final class ReportTextViewController: UIViewController {
         // The safe area's centre: from iOS 26 the view runs under the sidebar.
         spinner.snp.makeConstraints { $0.center.equalTo(view.safeAreaLayoutGuide) }
         textView.addGestureRecognizer(
-            UIPinchGestureRecognizer(target: self, action: #selector(pinchToScale)),
+            UIPinchGestureRecognizer(target: self, action: #selector(pinchToScale))
         )
         if #unavailable(iOS 26.0) {
             navigationItem.scrollEdgeAppearance = UINavigationBarAppearance().then {
@@ -143,7 +133,7 @@ final class ReportTextViewController: UIViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         findBar.setKeyboardVisible(
-            view.keyboardLayoutGuide.layoutFrame.minY < view.safeAreaLayoutGuide.layoutFrame.maxY,
+            view.keyboardLayoutGuide.layoutFrame.minY < view.safeAreaLayoutGuide.layoutFrame.maxY
         )
     }
 
@@ -159,20 +149,12 @@ final class ReportTextViewController: UIViewController {
 
     // MARK: Line numbers
 
-    private static let numberedInsets = UIEdgeInsets(top: 8, left: 4, bottom: 8, right: 4)
-
     /// The reader's choice, or else the width's: a gutter where the column is
     /// regular width and none where it is compact. A width, not a device —
     /// iPhone Duo's inner display is regular and its outer one compact, and
     /// the same report crosses from one to the other when it opens or closes.
     private func applyLineNumbers(_ preference: Bool?) {
         textView.showLineNumbers = preference ?? (traitCollection.horizontalSizeClass == .regular)
-        var insets = Self.numberedInsets
-        if !textView.showLineNumbers {
-            insets.left = 16
-            insets.right = 16
-        }
-        textView.textContainerInset = insets
     }
 
     // MARK: Text
@@ -187,8 +169,8 @@ final class ReportTextViewController: UIViewController {
         applyText()
     }
 
-    /// Building the state parses the document, so it happens off the main
-    /// thread: a megabyte of panic log otherwise freezes the push animation.
+    /// Tokenizing and building the attributed text happen off the main thread:
+    /// a megabyte of panic log otherwise freezes the push animation.
     private func applyText() {
         searchTask?.cancel()
         textIsReady = false
@@ -196,19 +178,30 @@ final class ReportTextViewController: UIViewController {
         textView.currentMatch = nil
         spinner.startAnimating()
         let theme = currentTheme()
-        let grammar = text.utf8.count <= Self.highlightByteLimit && language == .json
-            ? TreeSitterLanguage.json
-            : nil
+        let shouldHighlight = text.utf8.count <= Self.highlightByteLimit && language == .json
+        let kern = textView.kern
+        let lineHeightMultiplier = textView.lineHeightMultiplier
         let text = text
         Task.detached(priority: .userInitiated) {
-            let state = grammar.map { TextViewState(text: text, theme: theme, language: $0) }
-                ?? TextViewState(text: text, theme: theme)
+            let tokens = shouldHighlight ? JSONSyntaxTokenizer.tokenize(text) : []
+            let document = SearchableTextView.PreparedDocument(
+                text: text,
+                tokens: tokens,
+                theme: theme,
+                kern: kern,
+                lineHeightMultiplier: lineHeightMultiplier
+            )
             await MainActor.run { [weak self] in
                 guard let self, self.text == text else { return }
-                textView.setState(state)
-                view.backgroundColor = theme.backgroundColor
-                textView.backgroundColor = theme.backgroundColor
-                findBar.applyTheme(background: theme.backgroundColor, foreground: theme.textColor)
+                textView.applyPreparedDocument(document)
+                let latestTheme = currentTheme()
+                if latestTheme != theme {
+                    applyTheme()
+                } else {
+                    view.backgroundColor = theme.backgroundColor
+                    textView.backgroundColor = theme.backgroundColor
+                    findBar.applyTheme(background: theme.backgroundColor, foreground: theme.textColor)
+                }
                 spinner.stopAnimating()
                 textIsReady = true
                 if isFinding {
@@ -233,7 +226,7 @@ final class ReportTextViewController: UIViewController {
     private func currentTheme() -> ScaledEditorTheme {
         ScaledEditorTheme.theme(
             for: traitCollection,
-            scale: CGFloat(settings.preferences.value.textScale),
+            scale: CGFloat(settings.preferences.value.textScale)
         )
     }
 
@@ -246,7 +239,7 @@ final class ReportTextViewController: UIViewController {
                 UIDeferredMenuElement.uncached { [weak self] completion in
                     completion(self?.menuElements() ?? [])
                 },
-            ]),
+            ])
         )
         more.accessibilityLabel = String(localized: "More")
         navigationItem.rightBarButtonItem = more
@@ -264,7 +257,7 @@ final class ReportTextViewController: UIViewController {
             title: String(localized: "Wrap Lines"),
             // `text.word.spacing` is an iOS 16 symbol and draws nothing on 15.
             image: UIImage(systemName: "arrow.turn.down.left"),
-            state: preferences.wrapsLines ? .on : .off,
+            state: preferences.wrapsLines ? .on : .off
         ) { [weak self] _ in
             self?.settings.changePreferences { $0.wrapsLines.toggle() }
             self?.textView.isLineWrappingEnabled = self?.settings.preferences.value.wrapsLines ?? false
@@ -272,7 +265,7 @@ final class ReportTextViewController: UIViewController {
         let lineNumbers = UIAction(
             title: String(localized: "Line Numbers"),
             image: UIImage(systemName: "list.number"),
-            state: textView.showLineNumbers ? .on : .off,
+            state: textView.showLineNumbers ? .on : .off
         ) { [weak self] _ in
             guard let self else { return }
             let showsLineNumbers = !textView.showLineNumbers
@@ -307,7 +300,7 @@ final class ReportTextViewController: UIViewController {
         let format = UIAction(
             title: String(localized: "Format JSON"),
             image: UIImage(systemName: "curlybraces"),
-            state: isFormatted ? .on : .off,
+            state: isFormatted ? .on : .off
         ) { [weak self] _ in
             self?.toggleFormatted()
         }
@@ -348,7 +341,7 @@ final class ReportTextViewController: UIViewController {
         let name = (title ?? "Report").replacingOccurrences(of: "/", with: "-")
         guard let url = try? ReportShare.file(
             named: "\(name).\(language == .json ? "json" : "txt")",
-            text: text,
+            text: text
         ) else {
             return presentMessage("Unable to Share", message: "The file could not be created. Try again.")
         }
@@ -402,7 +395,9 @@ final class ReportTextViewController: UIViewController {
             self.findBar.isHidden = !self.isFinding
             self.isFindTransitioning = false
         }
-        if isFinding { updateSearch() }
+        if isFinding {
+            updateSearch()
+        }
     }
 
     private func updateSearch() {

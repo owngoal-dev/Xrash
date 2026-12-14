@@ -8,12 +8,10 @@ public typealias ImageOpener = @Sendable (_ path: String) async throws -> FileHa
 public struct SymbolicationProgress: Sendable {
     public var completedImages: Int
     public var totalImages: Int
-    public var currentImage: String
 
-    public init(completedImages: Int, totalImages: Int, currentImage: String) {
+    public init(completedImages: Int, totalImages: Int) {
         self.completedImages = completedImages
         self.totalImages = totalImages
-        self.currentImage = currentImage
     }
 }
 
@@ -53,7 +51,7 @@ public actor Symbolicator {
 
     public func symbolicate(
         _ crash: CrashReport,
-        progress: (@Sendable (SymbolicationProgress) -> Void)? = nil,
+        progress: (@Sendable (SymbolicationProgress) -> Void)? = nil
     ) async -> CrashReport {
         let revisions = (dsyms: dsyms.revision, system: systemSymbols.revision)
         if let previous = storeRevisions, previous != revisions {
@@ -71,8 +69,7 @@ public actor Symbolicator {
             let image = crash.images[index]
             progress?(SymbolicationProgress(
                 completedImages: completed,
-                totalImages: indices.count,
-                currentImage: image.name,
+                totalImages: indices.count
             ))
             if let resolver = await resolver(for: image, osBuild: crash.device.osBuild) {
                 resolved[index] = resolver
@@ -80,8 +77,7 @@ public actor Symbolicator {
         }
         progress?(SymbolicationProgress(
             completedImages: indices.count,
-            totalImages: indices.count,
-            currentImage: "",
+            totalImages: indices.count
         ))
 
         var crash = crash
@@ -150,7 +146,7 @@ public actor Symbolicator {
                     symbols: slice.symbolTable(),
                     lines: Self.lineTable(of: slice),
                     textVMAddress: slice.textVMAddress,
-                    source: .dsym,
+                    source: .dsym
                 )
             }
         }
@@ -167,7 +163,7 @@ public actor Symbolicator {
                     symbols: slice.symbolTable(),
                     lines: nil,
                     textVMAddress: slice.textVMAddress,
-                    source: .binary,
+                    source: .binary
                 )
             }
         }
@@ -189,7 +185,7 @@ public actor Symbolicator {
         let table = DWARFLineTable(
             debugLine: debugLine,
             debugLineStr: slice.section(segment: "__DWARF", name: "__debug_line_str"),
-            debugStr: slice.section(segment: "__DWARF", name: "__debug_str"),
+            debugStr: slice.section(segment: "__DWARF", name: "__debug_str")
         )
         return table.isEmpty ? nil : table
     }

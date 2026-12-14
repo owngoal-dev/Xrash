@@ -1,5 +1,4 @@
 import AlertController
-import Combine
 import SnapKit
 import Then
 import UIKit
@@ -13,48 +12,29 @@ import UIKit
 /// what is on offer. The second page's skeleton — the same stack at the same
 /// margin over the same action bar — with a notification drawn where the
 /// stages were.
-final class WelcomeNotificationsController: UIViewController {
+final class WelcomeNotificationsController: WelcomePageViewController {
     private let onFinish: () -> Void
-
-    private lazy var actionBar = WelcomeActionBar(title: String(localized: "Turn On Notifications")) { [weak self] in
-        self?.turnOn()
-    }
 
     init(onFinish: @escaping () -> Void) {
         self.onFinish = onFinish
-        super.init(nibName: nil, bundle: nil)
-        navigationItem.largeTitleDisplayMode = .never
         // The pass behind this page is over; there is nothing to go back to.
-        navigationItem.hidesBackButton = true
+        super.init(primaryActionTitle: String(localized: "Turn On Notifications"), hidesBackButton: true)
     }
 
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) is unavailable")
+    override func didTapPrimaryAction() {
+        turnOn()
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = WelcomeStyle.background
-        view.tintColor = WelcomeStyle.accent
         setupLayout()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        navigationController?.view.tintColor = WelcomeStyle.accent
         // A swipe would leave the switch in Settings on and the system never
         // asked. Both buttons are an answer; the sheet's edge is not.
         navigationController?.isModalInPresentation = true
-    }
-
-    /// Return on a keyboard is the button, as on the pages before.
-    override var keyCommands: [UIKeyCommand]? {
-        [UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(activatePrimaryButton))]
-    }
-
-    @objc private func activatePrimaryButton() {
-        actionBar.activate()
     }
 
     // MARK: Answers
@@ -79,29 +59,13 @@ final class WelcomeNotificationsController: UIViewController {
     // MARK: Layout
 
     private func setupLayout() {
-        let heading = UILabel().then {
-            $0.text = String(localized: "Notifications")
-            $0.font = WelcomeStyle.titleFont
-            $0.textColor = WelcomeStyle.titleColor
-            $0.numberOfLines = 1
-            $0.adjustsFontSizeToFitWidth = true
-            $0.minimumScaleFactor = 0.7
-        }
-        let intro = UILabel().then {
-            // The same sentence Settings words its footer with.
-            $0.text = ReportFormat.announcementSummary
-            $0.font = WelcomeStyle.subtitleFont
-            $0.adjustsFontForContentSizeCategory = true
-            $0.textColor = WelcomeStyle.detailColor
-            $0.numberOfLines = 0
-        }
+        addHeader(
+            title: String(localized: "Notifications"),
+            intro: ReportFormat.announcementSummary,
+            shrinksTitle: true
+        )
         // The drawn notification says what one is; nothing under it repeats it.
-        let stack = UIStackView(arrangedSubviews: [heading, intro, WelcomeNoticePreview()]).then {
-            $0.axis = .vertical
-            $0.spacing = 18
-            $0.alignment = .fill
-            $0.setCustomSpacing(8, after: heading)
-        }
+        stackView.addArrangedSubview(WelcomeNoticePreview())
 
         // The way out that asks nothing, where the page before kept its
         // gauge: over the button, and quieter than it.
@@ -114,37 +78,10 @@ final class WelcomeNotificationsController: UIViewController {
             $0.addAction(UIAction { [weak self] _ in self?.decline() }, for: .touchUpInside)
         }
 
-        let scrollView = UIScrollView().then { $0.alwaysBounceVertical = true }
-        scrollView.hideTopEdgeEffect()
-        let contentView = UIView()
-        view.addSubview(scrollView)
-        scrollView.addSubview(contentView)
-        contentView.addSubview(stack)
-        view.addSubview(later)
-        view.addSubview(actionBar)
-
-        scrollView.contentInsetAdjustmentBehavior = .never
-        scrollView.snp.makeConstraints { x in
-            x.top.equalToSuperview()
-            x.leading.trailing.equalTo(view.safeAreaLayoutGuide)
-            x.bottom.equalTo(later.snp.top).offset(-8)
-        }
-        contentView.snp.makeConstraints { x in
-            x.edges.equalToSuperview()
-            x.width.equalTo(scrollView.snp.width)
-        }
-        stack.snp.makeConstraints { x in
-            x.top.equalToSuperview().inset(WelcomeStyle.headingTopMargin)
-            x.bottom.equalToSuperview().inset(28)
-            x.leading.trailing.equalToSuperview().inset(WelcomeStyle.horizontalMargin)
-        }
-        later.snp.makeConstraints { x in
+        installPageLayout(accessory: later, accessorySpacing: 8) { x in
             // Under the content it belongs to, which is the safe area's.
             x.centerX.equalTo(view.safeAreaLayoutGuide)
             x.bottom.equalTo(actionBar.snp.top).offset(-8)
-        }
-        actionBar.snp.makeConstraints { x in
-            x.leading.trailing.bottom.equalToSuperview()
         }
     }
 }
@@ -215,15 +152,5 @@ private final class WelcomeNoticePreview: UIView {
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) is unavailable")
-    }
-}
-
-extension UIScrollView {
-    /// iOS 26 blurs whatever scrolls under the top edge. On a welcome page
-    /// that edge is the heading's own margin, and the blur sat on the heading.
-    func hideTopEdgeEffect() {
-        if #available(iOS 26.0, *) {
-            topEdgeEffect.isHidden = true
-        }
     }
 }

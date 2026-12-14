@@ -100,17 +100,28 @@ final class ReportRowCell: UITableViewCell {
     }
 
     func configure(with state: ReportRowState) {
-        let summary = state.summary
+        configure(
+            with: state.summary,
+            subtitle: ReportFormat.subtitle(for: state.summary, reason: state.reason),
+            isUnread: state.isUnread
+        )
+        accessoryType = .disclosureIndicator
+    }
+
+    func configure(with summary: ReportSummary, subtitle: String? = nil, isUnread: Bool = false) {
+        accessoryView = nil
+        accessoryType = .none
+        selectionStyle = .default
         iconView.configure(with: summary)
         titleLabel.text = summary.processName
-        subtitleLabel.text = ReportFormat.subtitle(for: summary, reason: state.reason)
+        subtitleLabel.text = subtitle ?? ReportFormat.subtitle(for: summary, reason: nil)
         dateLabel.text = ReportFormat.date(summary.date)
-        unreadDot.isHidden = !state.isUnread
+        unreadDot.isHidden = !isUnread
         accessibilityLabel = [
             summary.processName,
             subtitleLabel.text,
             dateLabel.text,
-            state.isUnread ? String(localized: "Unread") : nil,
+            isUnread ? String(localized: "Unread") : nil,
         ].compactMap(\.self).joined(separator: ", ")
     }
 }

@@ -38,13 +38,7 @@ final class ImagesViewController: SelectionTableViewController, UISearchResultsU
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.backButtonDisplayMode = .minimal
 
-        let search = UISearchController(searchResultsController: nil)
-        search.searchResultsUpdater = self
-        search.obscuresBackgroundDuringPresentation = false
-        search.searchBar.placeholder = String(localized: "Search Images")
-        navigationItem.searchController = search
-        navigationItem.hidesSearchBarWhenScrolling = true
-        definesPresentationContext = true
+        let search = installSearch(placeholder: String(localized: "Search Images"))
 
         tableView.register(BinaryImageCell.self, forCellReuseIdentifier: "image")
         dataSource = SectionedTableDataSource(tableView: tableView) { [weak self] tableView, indexPath, base in
@@ -83,11 +77,8 @@ final class ImagesViewController: SelectionTableViewController, UISearchResultsU
             snapshot.appendItems(shown.map(\.base).removingDuplicates())
         }
         dataSource.apply(snapshot, animatingDifferences: false)
-        tableView.setEmptyState(shown.isEmpty ? .message(
-            symbolName: "magnifyingglass",
-            title: String(localized: "No Results"),
-            description: String(localized: "No image in this report matches “\(needle)”."),
-            actionTitle: nil,
+        tableView.setEmptyState(shown.isEmpty ? .noResults(
+            String(localized: "No image in this report matches “\(needle)”.")
         ) : nil)
     }
 
@@ -96,7 +87,7 @@ final class ImagesViewController: SelectionTableViewController, UISearchResultsU
         let owner = packages?.owner(ofPath: image.path)
         (cell as? BinaryImageCell)?.configure(
             with: image,
-            package: owner.map { [$0.name ?? $0.identifier, $0.version].compactMap(\.self).joined(separator: " ") },
+            package: owner.map { [$0.name ?? $0.identifier, $0.version].compactMap(\.self).joined(separator: " ") }
         )
     }
 
@@ -119,7 +110,7 @@ final class ImagesViewController: SelectionTableViewController, UISearchResultsU
     override func tableView(
         _: UITableView,
         contextMenuConfigurationForRowAt indexPath: IndexPath,
-        point _: CGPoint,
+        point _: CGPoint
     ) -> UIContextMenuConfiguration? {
         guard let image = selectableImage(at: indexPath) else { return nil }
         let owner = packages?.owner(ofPath: image.path)
@@ -127,7 +118,7 @@ final class ImagesViewController: SelectionTableViewController, UISearchResultsU
             var elements: [UIMenuElement] = [
                 UIAction(
                     title: String(localized: "Inspect Binary"),
-                    image: UIImage(systemName: "doc.text.magnifyingglass"),
+                    image: UIImage(systemName: "doc.text.magnifyingglass")
                 ) { _ in
                     self?.inspectBinary(image)
                 },
@@ -145,17 +136,17 @@ final class ImagesViewController: SelectionTableViewController, UISearchResultsU
                 elements.append(
                     UIAction(title: String(localized: "Reveal in Fila"), image: UIImage(systemName: "folder")) { _ in
                         SiblingApps.open(fila)
-                    },
+                    }
                 )
             }
             if let owner, let irisin = SiblingApps.packageInIrisin(identifier: owner.identifier) {
                 elements.append(
                     UIAction(
                         title: String(localized: "Show Package in Irisin"),
-                        image: UIImage(systemName: "shippingbox"),
+                        image: UIImage(systemName: "shippingbox")
                     ) { _ in
                         SiblingApps.open(irisin)
-                    },
+                    }
                 )
             }
             return UIMenu(children: elements)

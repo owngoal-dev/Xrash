@@ -29,7 +29,7 @@ final class ReportIconHeaderView: UIView {
         badgeView.do {
             $0.image = UIImage(
                 systemName: "exclamationmark.circle.fill",
-                withConfiguration: UIImage.SymbolConfiguration(pointSize: Self.badgeSide, weight: .bold),
+                withConfiguration: UIImage.SymbolConfiguration(pointSize: Self.badgeSide, weight: .bold)
             )
             $0.contentMode = .scaleAspectFit
             $0.backgroundColor = .systemGroupedBackground
@@ -131,6 +131,24 @@ final class ReportHeaderCell: UITableViewCell {
     }
 }
 
+extension UITableViewCell {
+    /// Installs an invisible full-row button whose primary action opens a
+    /// deferred menu.
+    func installMenuOverlay(_ elements: @escaping @MainActor () -> [UIMenuElement]) -> UIButton {
+        let button = UIButton(type: .custom)
+        button.accessibilityLabel = String(localized: "More")
+        button.showsMenuAsPrimaryAction = true
+        button.menu = UIMenu(children: [
+            UIDeferredMenuElement.uncached { completion in
+                completion(elements())
+            },
+        ])
+        contentView.addSubview(button)
+        button.snp.makeConstraints { $0.edges.equalToSuperview() }
+        return button
+    }
+}
+
 /// A value row that can open a menu on the tap, the way `FrameCell` does: a
 /// row offering several things to do lists them where the finger is.
 final class ValueCell: UITableViewCell {
@@ -143,20 +161,12 @@ final class ValueCell: UITableViewCell {
         }
     }
 
-    private let menuButton = UIButton(type: .custom)
+    private var menuButton: UIButton!
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
+        menuButton = installMenuOverlay { [weak self] in self?.menuProvider?() ?? [] }
         menuButton.isHidden = true
-        menuButton.accessibilityLabel = String(localized: "More")
-        menuButton.showsMenuAsPrimaryAction = true
-        menuButton.menu = UIMenu(children: [
-            UIDeferredMenuElement.uncached { [weak self] completion in
-                completion(self?.menuProvider?() ?? [])
-            },
-        ])
-        contentView.addSubview(menuButton)
-        menuButton.snp.makeConstraints { $0.edges.equalToSuperview() }
     }
 
     @available(*, unavailable)
@@ -168,8 +178,7 @@ final class ValueCell: UITableViewCell {
 final class DetailCountCell: UITableViewCell {
     static let reuseIdentifier = "detailCount"
     private let titleLabel = UILabel()
-    private let countLabel = UILabel()
-    private let countCapsule = UIView()
+    private let countCapsule = CountCapsuleView()
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -177,23 +186,7 @@ final class DetailCountCell: UITableViewCell {
         isAccessibilityElement = true
         titleLabel.font = DetailTypography.value
         titleLabel.numberOfLines = 0
-        countLabel.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(
-            for: .monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
-        )
-        countLabel.textColor = .secondaryLabel
-        countLabel.textAlignment = .center
-        countLabel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-        countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-        for label in [titleLabel, countLabel] {
-            label.adjustsFontForContentSizeCategory = true
-        }
-        countCapsule.backgroundColor = .tertiarySystemFill
-        countCapsule.addSubview(countLabel)
-        countLabel.snp.makeConstraints { make in
-            make.top.bottom.equalToSuperview().inset(2)
-            make.leading.trailing.equalToSuperview().inset(8)
-            make.width.greaterThanOrEqualTo(12)
-        }
+        titleLabel.adjustsFontForContentSizeCategory = true
         let content = UIStackView(arrangedSubviews: [titleLabel, countCapsule]).then {
             $0.alignment = .center
             $0.spacing = 10
@@ -210,14 +203,9 @@ final class DetailCountCell: UITableViewCell {
         fatalError("init(coder:) is unavailable")
     }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        countCapsule.layer.cornerRadius = countCapsule.bounds.height / 2
-    }
-
     func configure(title: String, count: Int, countDescription: String) {
         titleLabel.text = title
-        countLabel.text = count.formatted()
+        countCapsule.configure(count: count)
         accessibilityLabel = title + ", " + countDescription
     }
 }
@@ -284,15 +272,7 @@ final class FrameCell: UITableViewCell {
 
         // The row's one interaction is its menu, so a tap opens it where the
         // finger is — a table cell has no menu of its own, a button over it has.
-        menuButton.accessibilityLabel = String(localized: "More")
-        menuButton.showsMenuAsPrimaryAction = true
-        menuButton.menu = UIMenu(children: [
-            UIDeferredMenuElement.uncached { [weak self] completion in
-                completion(self?.menuProvider?().menuElements ?? [])
-            },
-        ])
-        contentView.addSubview(menuButton)
-        menuButton.snp.makeConstraints { $0.edges.equalToSuperview() }
+        _ = installMenuOverlay { [weak self] in self?.menuProvider?().menuElements ?? [] }
         selectionStyle = .none
         // An index, a symbol and an origin are one line of a stack, so they
         // are one stop and the label `configure` assembles is what is read —
@@ -308,8 +288,6 @@ final class FrameCell: UITableViewCell {
     var menuProvider: (() -> [RowMenuAction])? {
         didSet { accessibilityCustomActions = menuProvider?().accessibilityActions }
     }
-
-    private let menuButton = UIButton(type: .custom)
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
@@ -373,7 +351,7 @@ final class FrameCell: UITableViewCell {
             addressLabel.isHidden ? nil : addressLabel.text, sourceLabel.text,
             frame.isInlined ? inlinedLabel.text : nil,
         ]
-            .compactMap(\.self)
-            .joined(separator: ", ")
+        .compactMap(\.self)
+        .joined(separator: ", ")
     }
 }

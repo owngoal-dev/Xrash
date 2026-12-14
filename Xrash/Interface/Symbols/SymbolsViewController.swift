@@ -72,7 +72,7 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
                 String(localized: "A dSYM names the addresses in your own code.")
             case .system:
                 String(
-                    localized: "Extracted once per system version, so system frames have names in every report.",
+                    localized: "Extracted once per system version, so system frames have names in every report."
                 )
             }
         }
@@ -117,14 +117,14 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
             (environment.dsyms.records.isEmpty ? [] : [.importedDSYMs])
                 + (missing.isEmpty ? [] : [.missingSymbols])
                 + [.importDSYM, .importFromGitHub],
-            toSection: .dsyms,
+            toSection: .dsyms
         )
         // Extracting again is only worth a row once what is stored is gone.
         snapshot.appendItems(
             (store.sets.isEmpty ? [.noSymbolSet] : store.sets.map { Row.symbolSet($0.id) })
                 + (isCurrentSystemExtracted ? [] : [.extractAll])
                 + (store.sets.isEmpty ? [] : [.deleteSystem]),
-            toSection: .system,
+            toSection: .system
         )
         // Counts and sizes can change without changing a row's identity.
         snapshot.reconfigureItems(snapshot.itemIdentifiers.filter(dataSource.snapshot().itemIdentifiers.contains))
@@ -147,7 +147,7 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
         _ indexPath: IndexPath,
         title: String,
         count: Int,
-        symbol: String,
+        symbol: String
     ) -> UITableViewCell {
         let cell = table.dequeueReusableCell(withIdentifier: "symbol", for: indexPath)
         var content = UIListContentConfiguration.valueCell()
@@ -168,7 +168,7 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
                 indexPath,
                 title: String(localized: "Imported dSYMs"),
                 count: environment.dsyms.records.count,
-                symbol: "doc.text.magnifyingglass",
+                symbol: "doc.text.magnifyingglass"
             )
 
         case .missingSymbols:
@@ -177,7 +177,7 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
                 indexPath,
                 title: String(localized: "Missing Symbols"),
                 count: missing.count,
-                symbol: "questionmark.square.dashed",
+                symbol: "questionmark.square.dashed"
             )
 
         case .importDSYM:
@@ -185,7 +185,7 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
                 table,
                 indexPath,
                 title: String(localized: "Import dSYM…"),
-                symbol: "arrow.down.doc",
+                symbol: "arrow.down.doc"
             )
 
         case .importFromGitHub:
@@ -193,7 +193,7 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
                 table,
                 indexPath,
                 title: String(localized: "Import from GitHub Release…"),
-                symbol: "shippingbox",
+                symbol: "shippingbox"
             )
 
         case let .symbolSet(build):
@@ -239,7 +239,7 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
                 table,
                 indexPath,
                 title: String(localized: "Extract System Symbols"),
-                symbol: "square.and.arrow.down",
+                symbol: "square.and.arrow.down"
             )
 
         case .deleteSystem:
@@ -248,7 +248,7 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
                 indexPath,
                 title: String(localized: "Delete System Symbols"),
                 symbol: "trash",
-                tint: .systemRed,
+                tint: .systemRed
             )
         }
     }
@@ -258,18 +258,10 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
         _ indexPath: IndexPath,
         title: String,
         symbol: String,
-        tint: UIColor? = nil,
+        tint: UIColor? = nil
     ) -> UITableViewCell {
         let cell = table.dequeueReusableCell(withIdentifier: "symbol", for: indexPath)
-        var content = cell.defaultContentConfiguration()
-        let color = tint ?? view.tintColor ?? .tintColor
-        content.text = title
-        content.textProperties.color = color
-        content.image = UIImage(systemName: symbol)
-        content.imageProperties.tintColor = color
-        cell.contentConfiguration = content
-        cell.accessoryType = .none
-        cell.selectionStyle = .default
+        cell.configureAction(title: title, symbol: symbol, tint: tint ?? view.tintColor)
         return cell
     }
 
@@ -303,7 +295,7 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
                     ].joined(separator: " · "))
                 }
             },
-            delete: { try? store.remove(uuid: $0) },
+            delete: { try? store.remove(uuid: $0) }
         ), animated: true)
     }
 
@@ -313,13 +305,13 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
             title: String(localized: "Missing Symbols"),
             footer: String(localized: "Images in recent reports that no dSYM covers."),
             isMonospaced: true,
-            entries: { missing },
+            entries: { missing }
         ), animated: true)
     }
 
     override func tableView(
         _: UITableView,
-        trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath,
+        trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath
     ) -> UISwipeActionsConfiguration? {
         let delete = UIContextualAction(style: .destructive, title: String(localized: "Delete")) {
             [weak self] _, _, done in
@@ -337,7 +329,7 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
     override func tableView(
         _: UITableView,
         contextMenuConfigurationForRowAt indexPath: IndexPath,
-        point _: CGPoint,
+        point _: CGPoint
     ) -> UIContextMenuConfiguration? {
         switch dataSource.itemIdentifier(for: indexPath) {
         case .importFromGitHub:
@@ -362,18 +354,18 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
         let alert = AlertInputViewController(
             title: String.LocalizationValue("Import from GitHub Release"),
             message: String.LocalizationValue(
-                "Enter the repository whose releases carry the debug symbols, as owner/repo.",
+                "Enter the repository whose releases carry the debug symbols, as owner/repo."
             ),
             placeholder: String.LocalizationValue("owner/repo"),
             text: GitHubReleaseSymbols.recentRepositories.first?.slug ?? "",
-            doneButtonText: String.LocalizationValue("Continue"),
+            doneButtonText: String.LocalizationValue("Continue")
         ) { [weak self] text in
             guard let repository = GitHubReleaseSymbols.repository(from: text) else {
                 self?.presentMessage(
                     "Invalid Repository",
                     message: String.LocalizationValue(
-                        "Enter it as owner/repo, or paste the repository's GitHub address.",
-                    ),
+                        "Enter it as owner/repo, or paste the repository's GitHub address."
+                    )
                 )
                 return
             }
@@ -386,7 +378,7 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
         GitHubReleaseSymbols.remember(repository)
         navigationController?.pushViewController(
             GitHubReleasesViewController(repository: repository, store: environment.dsyms),
-            animated: true,
+            animated: true
         )
     }
 
@@ -414,25 +406,21 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
         Task { [weak self] in
             guard let self else { return }
             defer { isWorking = false }
-            do {
-                let imported = try await ProgressCard.run(
-                    from: self,
-                    title: String(localized: "Importing Symbols"),
-                ) { report in
-                    var count = 0
-                    for (offset, url) in urls.enumerated() {
-                        try Task.checkCancellation()
-                        report(Double(offset) / Double(urls.count), url.lastPathComponent)
-                        count += try await DSYMImport.runDetached(at: url, into: store)
-                    }
-                    return count
+            let imported = await ProgressCard.run(
+                from: self,
+                title: String(localized: "Importing Symbols"),
+                failureTitle: String.LocalizationValue("Unable to Import Symbols")
+            ) { report in
+                var count = 0
+                for (offset, url) in urls.enumerated() {
+                    try Task.checkCancellation()
+                    report(Double(offset) / Double(urls.count), url.lastPathComponent)
+                    count += try await DSYMImport.runDetached(at: url, into: store)
                 }
-                Toast.show(String(inflecting: "Imported ^[\(imported) dSYM file](inflect: true)"))
-            } catch is CancellationError {
-                return
-            } catch {
-                presentFailure("Unable to Import Symbols", error)
+                return count
             }
+            guard let imported else { return }
+            Toast.show(String(inflecting: "Imported ^[\(imported) dSYM file](inflect: true)"))
         }
     }
 
@@ -456,24 +444,20 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
                 UIApplication.shared.isIdleTimerDisabled = false
                 isWorking = false
             }
-            do {
-                _ = try await ProgressCard.run(
-                    from: self,
-                    title: String(localized: "Extracting System Symbols"),
-                ) { report in
-                    try await store.extractCurrentSystem(
-                        openImage: { try await backend.openImage(at: $0) },
-                        progress: { fraction, image in
-                            Task { @MainActor in report(fraction, image) }
-                        },
-                    )
-                }
-                Toast.show(String(localized: "System Symbols Extracted"))
-            } catch is CancellationError {
-                return
-            } catch {
-                presentFailure("Unable to Extract System Symbols", error)
+            let completed: Void? = await ProgressCard.run(
+                from: self,
+                title: String(localized: "Extracting System Symbols"),
+                failureTitle: String.LocalizationValue("Unable to Extract System Symbols")
+            ) { report in
+                _ = try await store.extractCurrentSystem(
+                    openImage: { try await backend.openImage(at: $0) },
+                    progress: { fraction, image in
+                        Task { @MainActor in report(fraction, image) }
+                    }
+                )
             }
+            guard completed != nil else { return }
+            Toast.show(String(localized: "System Symbols Extracted"))
         }
     }
 
@@ -481,8 +465,8 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
         let alert = AlertViewController(
             title: String.LocalizationValue("Extract System Symbols"),
             message: String.LocalizationValue(
-                "Extracting every system image takes several minutes and more than a gigabyte of storage.",
-            ),
+                "Extracting every system image takes several minutes and more than a gigabyte of storage."
+            )
         ) { [weak self] context in
             context.allowSimpleDispose()
             context.addAction(title: String.LocalizationValue("Cancel")) { context.dispose() }
@@ -502,8 +486,8 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
         let alert = AlertViewController(
             title: String.LocalizationValue("Delete System Symbols"),
             message: String.LocalizationValue(
-                "System frames go back to addresses until you extract them again.",
-            ),
+                "System frames go back to addresses until you extract them again."
+            )
         ) { [weak self] context in
             context.allowSimpleDispose()
             context.addAction(title: String.LocalizationValue("Cancel")) { context.dispose() }

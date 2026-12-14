@@ -10,6 +10,15 @@ final class EmptyStateView: UIView {
     enum Content: Equatable {
         case loading(String)
         case message(symbolName: String, title: String, description: String?, actionTitle: String?)
+
+        static func noResults(_ description: String) -> Self {
+            .message(
+                symbolName: "magnifyingglass",
+                title: String(localized: "No Results"),
+                description: description,
+                actionTitle: nil
+            )
+        }
     }
 
     let content: Content
@@ -61,8 +70,8 @@ final class EmptyStateView: UIView {
             let symbol = UIImageView(
                 image: UIImage(
                     systemName: symbolName,
-                    withConfiguration: UIImage.SymbolConfiguration(font: titleFont),
-                ),
+                    withConfiguration: UIImage.SymbolConfiguration(font: titleFont)
+                )
             ).then {
                 $0.tintColor = .secondaryLabel
                 // The title below says what the symbol stands for.
@@ -108,6 +117,44 @@ extension UITableView {
     func setEmptyState(_ content: EmptyStateView.Content?, action: @escaping () -> Void = {}) {
         guard (backgroundView as? EmptyStateView)?.content != content else { return }
         backgroundView = content.map { EmptyStateView($0, action: action) }
+    }
+}
+
+extension UITableViewCell {
+    /// Configures a row as a tinted action with a leading symbol.
+    func configureAction(
+        title: String,
+        symbol: String,
+        tint: UIColor? = nil,
+        accessoryType: UITableViewCell.AccessoryType = .none
+    ) {
+        var content = defaultContentConfiguration()
+        let color = tint ?? .tintColor
+        content.text = title
+        content.textProperties.color = color
+        content.image = UIImage(systemName: symbol)
+        content.imageProperties.tintColor = color
+        contentConfiguration = content
+        self.accessoryType = accessoryType
+        accessoryView = nil
+        selectionStyle = .default
+    }
+}
+
+extension UISearchResultsUpdating where Self: UIViewController {
+    @discardableResult
+    func installSearch(
+        placeholder: String,
+        hidesWhenScrolling: Bool = true
+    ) -> UISearchController {
+        let search = UISearchController(searchResultsController: nil)
+        search.searchResultsUpdater = self
+        search.obscuresBackgroundDuringPresentation = false
+        search.searchBar.placeholder = placeholder
+        navigationItem.searchController = search
+        navigationItem.hidesSearchBarWhenScrolling = hidesWhenScrolling
+        definesPresentationContext = true
+        return search
     }
 }
 

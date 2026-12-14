@@ -27,17 +27,11 @@ final class SavedReportsViewController: SelectionTableViewController, UIDocument
         title = String(localized: "Saved")
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             image: UIImage(systemName: "plus"),
-            primaryAction: UIAction { [weak self] _ in self?.importArchive() },
+            primaryAction: UIAction { [weak self] _ in self?.importArchive() }
         )
         navigationItem.rightBarButtonItem?.accessibilityLabel = String(localized: "Import Report")
 
-        let search = UISearchController(searchResultsController: nil)
-        search.searchResultsUpdater = self
-        search.obscuresBackgroundDuringPresentation = false
-        search.searchBar.placeholder = String(localized: "Search by title, process or notes")
-        navigationItem.searchController = search
-        navigationItem.hidesSearchBarWhenScrolling = true
-        definesPresentationContext = true
+        installSearch(placeholder: String(localized: "Search by title, process or notes"))
 
         tableView.register(SavedBundleCell.self, forCellReuseIdentifier: SavedBundleCell.reuseIdentifier)
         dataSource = SectionedTableDataSource(tableView: tableView) { [weak self] table, indexPath, id in
@@ -55,7 +49,7 @@ final class SavedReportsViewController: SelectionTableViewController, UIDocument
                 title: bundle.manifest.title.isEmpty ? primary.summary.processName : bundle.manifest.title,
                 preview: notes,
                 date: ReportFormat.date(bundle.manifest.created),
-                attachmentCount: attachmentCount,
+                attachmentCount: attachmentCount
             )
             return cell
         }
@@ -70,7 +64,7 @@ final class SavedReportsViewController: SelectionTableViewController, UIDocument
         navigationController?.popToRootViewController(animated: false)
         navigationController?.pushViewController(
             BundleDetailViewController(bundle: bundle, store: store),
-            animated: true,
+            animated: true
         )
     }
 
@@ -94,15 +88,10 @@ final class SavedReportsViewController: SelectionTableViewController, UIDocument
                 description: String(localized: """
                 Use Report Crash on any report to bundle it with related crashes.
                 """),
-                actionTitle: nil,
+                actionTitle: nil
             ))
         } else {
-            tableView.setEmptyState(.message(
-                symbolName: "magnifyingglass",
-                title: String(localized: "No Results"),
-                description: String(localized: "No saved report matches “\(query)”."),
-                actionTitle: nil,
-            ))
+            tableView.setEmptyState(.noResults(String(localized: "No saved report matches “\(query)”.")))
         }
     }
 
@@ -126,13 +115,13 @@ final class SavedReportsViewController: SelectionTableViewController, UIDocument
         guard let id = dataSource.itemIdentifier(for: indexPath), let bundle = shown[id] else { return }
         navigationController?.pushViewController(
             BundleDetailViewController(bundle: bundle, store: store),
-            animated: true,
+            animated: true
         )
     }
 
     override func tableView(
         _: UITableView,
-        trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath,
+        trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath
     ) -> UISwipeActionsConfiguration? {
         guard let id = dataSource.itemIdentifier(for: indexPath) else { return nil }
         let delete = UIContextualAction(style: .destructive, title: String(localized: "Delete")) {
@@ -146,7 +135,7 @@ final class SavedReportsViewController: SelectionTableViewController, UIDocument
     override func tableView(
         _ tableView: UITableView,
         contextMenuConfigurationForRowAt indexPath: IndexPath,
-        point _: CGPoint,
+        point _: CGPoint
     ) -> UIContextMenuConfiguration? {
         guard let id = dataSource.itemIdentifier(for: indexPath), let bundle = shown[id] else { return nil }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
@@ -154,7 +143,7 @@ final class SavedReportsViewController: SelectionTableViewController, UIDocument
             var actions = [UIAction]()
             actions.append(UIAction(
                 title: String(localized: "Share"),
-                image: UIImage(systemName: "square.and.arrow.up"),
+                image: UIImage(systemName: "square.and.arrow.up")
             ) { [weak self] _ in
                 guard let self else { return }
                 ReportShare.present(bundle, from: self, source: tableView.cellForRow(at: indexPath))
@@ -162,7 +151,7 @@ final class SavedReportsViewController: SelectionTableViewController, UIDocument
             if bundle.manifest.pdfPath != nil {
                 actions.append(UIAction(
                     title: String(localized: "Open PDF"),
-                    image: UIImage(systemName: "doc.richtext"),
+                    image: UIImage(systemName: "doc.richtext")
                 ) { [weak self] _ in
                     self?.openPDF(bundle)
                 })
@@ -170,7 +159,7 @@ final class SavedReportsViewController: SelectionTableViewController, UIDocument
             actions.append(UIAction(
                 title: String(localized: "Delete"),
                 image: UIImage(systemName: "trash"),
-                attributes: .destructive,
+                attributes: .destructive
             ) { [weak self] _ in
                 self?.delete(id)
             })
@@ -197,7 +186,7 @@ final class SavedReportsViewController: SelectionTableViewController, UIDocument
             BundlePDFPreview.present(
                 directory.appendingPathComponent(BundleLayout.pdf),
                 title: bundle.manifest.title,
-                from: self,
+                from: self
             )
         } catch {
             presentFailure("Could Not Open the PDF", error)
@@ -207,7 +196,7 @@ final class SavedReportsViewController: SelectionTableViewController, UIDocument
     private func importArchive() {
         let picker = UIDocumentPickerViewController(
             forOpeningContentTypes: [.xrashReport, .zip],
-            asCopy: true,
+            asCopy: true
         )
         picker.delegate = self
         present(picker, animated: true)
@@ -218,26 +207,21 @@ final class SavedReportsViewController: SelectionTableViewController, UIDocument
     func documentPicker(_: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         Task { [weak self] in
             guard let self else { return }
-            do {
-                let imported = try await ProgressCard.run(
-                    from: self,
-                    title: String(localized: "Importing Report…"),
-                ) { report in
-                    var ids = [String]()
-                    for (offset, url) in urls.enumerated() {
-                        try Task.checkCancellation()
-                        report(Double(offset) / Double(urls.count), url.lastPathComponent)
-                        try ids.append(self.store.add(archiveAt: url).id)
-                    }
-                    return ids
+            let imported = await ProgressCard.run(
+                from: self,
+                title: String(localized: "Importing Report…"),
+                failureTitle: String.LocalizationValue("Could Not Import the Report")
+            ) { report in
+                var ids = [String]()
+                for (offset, url) in urls.enumerated() {
+                    try Task.checkCancellation()
+                    report(Double(offset) / Double(urls.count), url.lastPathComponent)
+                    try ids.append(self.store.add(archiveAt: url).id)
                 }
-                if let last = imported.last {
-                    show(bundleID: last)
-                }
-            } catch is CancellationError {
-                return
-            } catch {
-                presentFailure("Could Not Import the Report", error)
+                return ids
+            }
+            if let last = imported?.last {
+                show(bundleID: last)
             }
         }
     }

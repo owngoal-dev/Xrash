@@ -19,7 +19,6 @@ final class ReportListViewController: UITableViewController, UISearchResultsUpda
 
     private let backend: ReportBackend
     private(set) var dataSource: SectionedTableDataSource<ReportSection, String>!
-    private var groups = [ReportListGroup]()
     /// What each row currently draws, so a refresh reconfigures the rows that
     /// changed rather than every row it republished.
     private var shown = [String: ReportRowState]()
@@ -41,7 +40,7 @@ final class ReportListViewController: UITableViewController, UISearchResultsUpda
     init(
         lockedProcessName: String? = nil,
         library: ReportLibrary = AppEnvironment.shared.library,
-        backend: ReportBackend = AppEnvironment.shared.backend,
+        backend: ReportBackend = AppEnvironment.shared.backend
     ) {
         self.lockedProcessName = lockedProcessName
         self.library = library
@@ -65,7 +64,7 @@ final class ReportListViewController: UITableViewController, UISearchResultsUpda
         page.openReport = { [weak page] summary in
             page?.navigationController?.pushViewController(
                 ReportDetailViewController(reportID: summary.id),
-                animated: true,
+                animated: true
             )
         }
         return page
@@ -86,7 +85,8 @@ final class ReportListViewController: UITableViewController, UISearchResultsUpda
             title = String(localized: "Reports")
             navigationItem.largeTitleDisplayMode = .always
             navigationController?.navigationBar.prefersLargeTitles = true
-            installSearch()
+            // The one list where the field stays put: it is the app's front door.
+            installSearch(placeholder: String(localized: "Search Reports"), hidesWhenScrolling: false)
         }
         navigationItem.rightBarButtonItems = [editButtonItem, accessoryItem]
 
@@ -107,14 +107,14 @@ final class ReportListViewController: UITableViewController, UISearchResultsUpda
             if let row = self?.shownProcesses[id] {
                 let cell = tableView.dequeueReusableCell(
                     withIdentifier: ProcessInboxCell.reuseIdentifier,
-                    for: indexPath,
+                    for: indexPath
                 )
                 (cell as? ProcessInboxCell)?.configure(with: row)
                 return cell
             }
             let cell = tableView.dequeueReusableCell(
                 withIdentifier: ReportRowCell.reuseIdentifier,
-                for: indexPath,
+                for: indexPath
             )
             if let state = self?.shown[id] {
                 (cell as? ReportRowCell)?.configure(with: state)
@@ -136,17 +136,6 @@ final class ReportListViewController: UITableViewController, UISearchResultsUpda
         }
         observe()
         Task { await refresh() }
-    }
-
-    private func installSearch() {
-        let search = UISearchController(searchResultsController: nil)
-        search.searchResultsUpdater = self
-        search.obscuresBackgroundDuringPresentation = false
-        search.searchBar.placeholder = String(localized: "Search Reports")
-        navigationItem.searchController = search
-        // The one list where the field stays put: it is the app's front door.
-        navigationItem.hidesSearchBarWhenScrolling = false
-        definesPresentationContext = true
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -174,7 +163,7 @@ final class ReportListViewController: UITableViewController, UISearchResultsUpda
             reasons: library.reasons.value,
             filter: settings.filter.value,
             searchText: searchText.value,
-            lockedProcessName: lockedProcessName,
+            lockedProcessName: lockedProcessName
         )
     }
 
@@ -234,11 +223,10 @@ final class ReportListViewController: UITableViewController, UISearchResultsUpda
     }
 
     private func apply(groups: [ReportListGroup], input: ReportListInput) {
-        self.groups = groups
         shownProcesses = [:]
         let states = Dictionary(
             groups.flatMap(\.rows).map { ($0.summary.id, $0) },
-            uniquingKeysWith: { first, _ in first },
+            uniquingKeysWith: { first, _ in first }
         )
         var snapshot = NSDiffableDataSourceSnapshot<ReportSection, String>()
         for group in groups {
@@ -256,7 +244,6 @@ final class ReportListViewController: UITableViewController, UISearchResultsUpda
     /// The inbox: one section, one row per process, the process name as the
     /// row's identity so a new report under a known name moves nothing.
     private func apply(processes rows: [ProcessInboxRow], input: ReportListInput) {
-        groups = []
         shown = [:]
         let states = Dictionary(rows.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
         var snapshot = NSDiffableDataSourceSnapshot<ReportSection, String>()
@@ -273,7 +260,7 @@ final class ReportListViewController: UITableViewController, UISearchResultsUpda
     private func commit(
         _ snapshot: NSDiffableDataSourceSnapshot<ReportSection, String>,
         reconfiguring changed: [String],
-        input: ReportListInput,
+        input: ReportListInput
     ) {
         var snapshot = snapshot
         if !changed.isEmpty {
@@ -372,21 +359,16 @@ final class ReportListViewController: UITableViewController, UISearchResultsUpda
     private func renderLoadingState() {
         guard !hasAppliedContent else { return }
         tableView.setEmptyState(.loading(backend.status.value == .connecting
-            ? String(localized: "Connecting…")
-            : String(localized: "Looking for reports…")))
+                ? String(localized: "Connecting…")
+                : String(localized: "Looking for reports…")))
     }
 
     private func renderEmptyState(for input: ReportListInput) {
         hasAppliedContent = true
-        guard groups.isEmpty, shownProcesses.isEmpty else { return tableView.setEmptyState(nil) }
+        guard shown.isEmpty, shownProcesses.isEmpty else { return tableView.setEmptyState(nil) }
         let needle = input.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !needle.isEmpty {
-            return tableView.setEmptyState(.message(
-                symbolName: "magnifyingglass",
-                title: String(localized: "No Results"),
-                description: String(localized: "No report matches “\(needle)”."),
-                actionTitle: nil,
-            ))
+            return tableView.setEmptyState(.noResults(String(localized: "No report matches “\(needle)”.")))
         }
         if !input.summaries.isEmpty {
             tableView.setEmptyState(
@@ -394,9 +376,9 @@ final class ReportListViewController: UITableViewController, UISearchResultsUpda
                     symbolName: "line.3.horizontal.decrease.circle",
                     title: String(localized: "Nothing to Show"),
                     description: String(localized: "Every report is hidden by the current filter."),
-                    actionTitle: String(localized: "Show All"),
+                    actionTitle: String(localized: "Show All")
                 ),
-                action: { [weak self] in self?.settings.changeFilter { $0 = ReportFilter() } },
+                action: { [weak self] in self?.settings.changeFilter { $0 = ReportFilter() } }
             )
             return
         }
@@ -404,18 +386,17 @@ final class ReportListViewController: UITableViewController, UISearchResultsUpda
             symbolName: "checkmark.circle",
             title: String(localized: "No Reports"),
             description: String(
-                localized: "Reports appear here when the system writes one.",
+                localized: "Reports appear here when the system writes one."
             ),
-            actionTitle: nil,
+            actionTitle: nil
         ))
     }
 
     /// A process page is one process and the inbox one row per process:
     /// neither of them has anything to put in a header.
     private func headerTitle(for section: ReportSection) -> String? {
-        guard lockedProcessName == nil,
-              let group = groups.first(where: { $0.section == section }) else { return nil }
-        return ReportListArrangement.title(for: group.section)
+        guard lockedProcessName == nil, section != .inbox else { return nil }
+        return ReportListArrangement.title(for: section)
     }
 
     /// Said once, under the last section, and only when the daemon never
@@ -501,7 +482,7 @@ final class ReportListViewController: UITableViewController, UISearchResultsUpda
                 UIDeferredMenuElement.uncached { [weak self] completion in
                     completion(self?.filterElements() ?? [])
                 },
-            ]),
+            ])
         )
         item.accessibilityLabel = String(localized: "Filter")
         return item
@@ -513,7 +494,7 @@ final class ReportListViewController: UITableViewController, UISearchResultsUpda
             primaryAction: UIAction { [weak self] _ in
                 guard let self, let lockedProcessName else { return }
                 confirmDeleteProcess(lockedProcessName)
-            },
+            }
         )
         item.tintColor = .systemRed
         item.accessibilityLabel = String(localized: "Delete All Reports")

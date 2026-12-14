@@ -36,21 +36,7 @@ enum MarkdownRenderer {
         if report.panic != nil {
             return "## Kernel Panic"
         }
-        return "## \(name ?? "Report") — \(kindLabel(report.kind))"
-    }
-
-    /// What the app calls a kind, spelled here so pasted markdown and the
-    /// screen it was copied from agree. The words match `ReportFormat.kindLabel`.
-    private static func kindLabel(_ kind: ReportKind) -> String {
-        switch kind {
-        case .crash: "Crash"
-        case .jetsam: "Out of Memory"
-        case .panic: "Kernel Panic"
-        case .hang: "Hang"
-        case .resource: "Resource Limit"
-        case .analytics: "Analytics"
-        case .other: "Log"
-        }
+        return "## \(name ?? "Report") — \(report.kind.englishLabel)"
     }
 
     private static func facts(_ report: Report) -> String? {

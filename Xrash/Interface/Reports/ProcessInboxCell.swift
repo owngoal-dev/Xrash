@@ -3,6 +3,50 @@ import Then
 import UIKit
 import XrashReport
 
+/// A rounded count pill shared by the process inbox and detail count rows.
+final class CountCapsuleView: UIView {
+    private let label = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        label.do {
+            // Monospaced, so a column of capsules does not jitter by a digit.
+            $0.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(
+                for: .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+            )
+            $0.textAlignment = .center
+            $0.adjustsFontForContentSizeCategory = true
+            // The label has an intrinsic width; the capsule around it does not.
+            $0.setContentCompressionResistancePriority(.required, for: .horizontal)
+            $0.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        }
+        addSubview(label)
+        label.snp.makeConstraints { make in
+            make.top.bottom.equalToSuperview().inset(2)
+            make.leading.trailing.equalToSuperview().inset(8)
+            make.width.greaterThanOrEqualTo(12)
+        }
+        configure(count: 0)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) is unavailable")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // A capsule, at whatever height the text size asks for.
+        layer.cornerRadius = bounds.height / 2
+    }
+
+    func configure(count: Int, highlighted: Bool = false) {
+        label.text = count.formatted()
+        backgroundColor = highlighted ? .tintColor : .tertiarySystemFill
+        label.textColor = highlighted ? .white : .secondaryLabel
+    }
+}
+
 /// A process row in the inbox: the newest report's icon and words, and how
 /// many reports are filed under the name. `ReportRowCell`'s metrics, with the
 /// count capsule where that row keeps its date — a date and a capsule side by
@@ -13,8 +57,7 @@ final class ProcessInboxCell: UITableViewCell {
     private let iconView = ReportIconView()
     private let titleLabel = UILabel()
     private let subtitleLabel = UILabel()
-    private let countLabel = UILabel()
-    private let countCapsule = UIView()
+    private let countCapsule = CountCapsuleView()
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -37,20 +80,9 @@ final class ProcessInboxCell: UITableViewCell {
             $0.textColor = .secondaryLabel
             $0.lineBreakMode = .byTruncatingTail
         }
-        countLabel.do {
-            // Monospaced, so a column of capsules does not jitter by a digit.
-            $0.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(
-                for: .monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
-            )
-            $0.textAlignment = .center
-            // The label has an intrinsic width; the capsule around it does not.
-            $0.setContentCompressionResistancePriority(.required, for: .horizontal)
-            $0.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-        }
-        for label in [titleLabel, subtitleLabel, countLabel] {
+        for label in [titleLabel, subtitleLabel] {
             label.adjustsFontForContentSizeCategory = true
         }
-        countCapsule.addSubview(countLabel)
         let names = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel]).then {
             $0.axis = .vertical
             $0.spacing = 4
@@ -61,11 +93,6 @@ final class ProcessInboxCell: UITableViewCell {
         }
         contentView.addSubview(content)
         iconView.snp.makeConstraints { $0.size.equalTo(ReportIconView.size) }
-        countLabel.snp.makeConstraints { make in
-            make.top.bottom.equalToSuperview().inset(2)
-            make.leading.trailing.equalToSuperview().inset(8)
-            make.width.greaterThanOrEqualTo(12)
-        }
         content.snp.makeConstraints { make in
             make.leading.trailing.equalTo(contentView.layoutMarginsGuide)
             make.top.bottom.equalToSuperview().inset(13)
@@ -77,12 +104,6 @@ final class ProcessInboxCell: UITableViewCell {
         fatalError("init(coder:) is unavailable")
     }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        // A capsule, at whatever height the text size asks for.
-        countCapsule.layer.cornerRadius = countCapsule.bounds.height / 2
-    }
-
     func configure(with row: ProcessInboxRow) {
         iconView.configure(with: row.latest)
         titleLabel.text = row.name
@@ -92,11 +113,9 @@ final class ProcessInboxCell: UITableViewCell {
         subtitleLabel.text = [ReportFormat.date(row.latest.date), reason]
             .compactMap(\.self)
             .joined(separator: " · ")
-        countLabel.text = row.count.formatted()
         // The number is how many reports there are, not how many are unread;
         // the tint is what says some of them have not been read.
-        countCapsule.backgroundColor = row.hasUnread ? .tintColor : .tertiarySystemFill
-        countLabel.textColor = row.hasUnread ? .white : .secondaryLabel
+        countCapsule.configure(count: row.count, highlighted: row.hasUnread)
         accessibilityLabel = [
             row.name,
             subtitleLabel.text,

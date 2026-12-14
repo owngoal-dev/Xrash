@@ -108,6 +108,12 @@ for script in postinst prerm postrm; do
         echo "error: $script has a word glued to a redirect" >&2
         exit 65
     fi
+    # dpkg runs maintainer scripts as root; `mkdir -p` leaves intermediate
+    # directories owned by root instead of mobile (501:501).
+    if sed 's/#.*//' <<<"$body" | grep -E '(^|[[:space:];&|(])mkdir[[:space:]]+([^;&|]*[[:space:]])?(-[A-Za-z]*p[A-Za-z]*|--parents)([[:space:];&|)]|$)' >/dev/null; then
+        echo "error: $script must not run mkdir -p as root; create each directory level individually and chown to mobile" >&2
+        exit 65
+    fi
     expect "$script daemon label" "$(grep -c '^label=wiki.qaq.xrashd$' <<<"$body")" "1"
 done
 

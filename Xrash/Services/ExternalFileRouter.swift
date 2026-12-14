@@ -46,17 +46,13 @@ enum ExternalFileRouter {
     // MARK: Routes
 
     private static func openBundle(_ url: URL, from root: UIViewController?) {
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer {
-            if accessing {
-                url.stopAccessingSecurityScopedResource()
+        url.withSecurityScopedAccess {
+            do {
+                let bundle = try AppEnvironment.shared.savedBundles.add(archiveAt: url)
+                (select(.saved, in: root) as? SavedReportsViewController)?.show(bundleID: bundle.id)
+            } catch {
+                present("Unable to Open Report", error.localizedDescription, from: root)
             }
-        }
-        do {
-            let bundle = try AppEnvironment.shared.savedBundles.add(archiveAt: url)
-            (select(.saved, in: root) as? SavedReportsViewController)?.show(bundleID: bundle.id)
-        } catch {
-            present("Unable to Open Report", error.localizedDescription, from: root)
         }
     }
 
@@ -72,12 +68,6 @@ enum ExternalFileRouter {
     }
 
     private static func openSymbols(_ url: URL, from root: UIViewController?) {
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer {
-            if accessing {
-                url.stopAccessingSecurityScopedResource()
-            }
-        }
         do {
             // Through the shared unpacker, not the store: a dropped or opened
             // file is as often a zip of a dSYM as the dSYM itself, and the
@@ -93,7 +83,7 @@ enum ExternalFileRouter {
         present(
             "Unable to Open File",
             String(localized: "“\(url.lastPathComponent)” is not a crash report, a dSYM, or an Xrash report."),
-            from: root,
+            from: root
         )
     }
 
@@ -121,7 +111,7 @@ enum ExternalFileRouter {
     private static func present(
         _ title: String.LocalizationValue,
         _ message: String,
-        from root: UIViewController?,
+        from root: UIViewController?
     ) {
         var top = root
         while let presented = top?.presentedViewController {

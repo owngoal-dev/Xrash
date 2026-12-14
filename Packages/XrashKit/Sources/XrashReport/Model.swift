@@ -23,6 +23,20 @@ public enum ReportKind: String, Codable, Sendable {
     case analytics
     /// Plain logs and everything undecodable.
     case other
+
+    /// The English label shared by pasted Markdown and daemon notification
+    /// keys; kept spelled identically to `ReportFormat.kindLabel` in the app.
+    public var englishLabel: String {
+        switch self {
+        case .crash: "Crash"
+        case .jetsam: "Out of Memory"
+        case .panic: "Kernel Panic"
+        case .hang: "Hang"
+        case .resource: "Resource Limit"
+        case .analytics: "Analytics"
+        case .other: "Log"
+        }
+    }
 }
 
 /// The sections of the report list.
@@ -84,7 +98,7 @@ public struct ReportSummary: Codable, Hashable, Sendable, Identifiable {
         group: ReportGroup,
         date: Date,
         byteCount: UInt64,
-        isSynced: Bool,
+        isSynced: Bool
     ) {
         self.id = id
         self.fileName = fileName
