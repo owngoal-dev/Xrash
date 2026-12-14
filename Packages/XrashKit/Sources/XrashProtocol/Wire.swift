@@ -88,6 +88,10 @@ public struct NoticePolicy: Codable, Equatable, Sendable {
     /// carries is this plus what the daemon has announced since.
     public var unreadCount: Int
 
+    public var isValid: Bool {
+        hiddenProcessNames.count <= Self.maximumHiddenProcessNameCount
+    }
+
     public init(
         isEnabled: Bool, kinds: Set<String>, hiddenProcessNames: Set<String>, unreadCount: Int,
         categories: Set<String>? = nil

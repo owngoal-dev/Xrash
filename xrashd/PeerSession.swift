@@ -115,7 +115,7 @@ final class PeerSession {
     private func setNoticePolicy(_ request: xpc_object_t, _ reply: xpc_object_t) {
         guard let payload = data(XrashWireKey.payload, in: request),
               let policy = try? XrashWire.decode(NoticePolicy.self, from: payload),
-              policy.hiddenProcessNames.count <= NoticePolicy.maximumHiddenProcessNameCount
+              policy.isValid
         else {
             return send(reply, .invalidRequest)
         }
