@@ -66,7 +66,7 @@ final class ReportCrashViewController: SelectionTableViewController, UITextField
             image: UIImage(systemName: "keyboard.chevron.compact.down"),
             style: .plain,
             target: self,
-            action: #selector(dismissKeyboard),
+            action: #selector(dismissKeyboard)
         )
         dismiss.accessibilityLabel = String(localized: "Hide Keyboard")
         toolbar.items = [UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil), dismiss]
@@ -96,21 +96,20 @@ final class ReportCrashViewController: SelectionTableViewController, UITextField
         title = String(localized: "Report Crash")
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             title: String(localized: "Cancel"),
-            primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) },
+            primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) }
         )
         let create = UIBarButtonItem(
             title: String(localized: "Create"),
-            primaryAction: UIAction { [weak self] _ in self?.create() },
+            primaryAction: UIAction { [weak self] _ in self?.create() }
         )
         create.style = .done
         create.isEnabled = false
         navigationItem.rightBarButtonItem = create
 
-        tableView.register(BundleReportCell.self, forCellReuseIdentifier: BundleReportCell.reuseIdentifier)
+        tableView.register(ReportRowCell.self, forCellReuseIdentifier: ReportRowCell.reuseIdentifier)
         tableView.register(FormTextFieldCell.self, forCellReuseIdentifier: FormTextFieldCell.reuseIdentifier)
         tableView.register(FormTextViewCell.self, forCellReuseIdentifier: FormTextViewCell.reuseIdentifier)
         tableView.register(FormSwitchCell.self, forCellReuseIdentifier: FormSwitchCell.reuseIdentifier)
-        tableView.register(CollectedFileCell.self, forCellReuseIdentifier: CollectedFileCell.reuseIdentifier)
         // Every row is dequeued: reconfiguring a row whose provider answers
         // with a cell the table did not hand out raises in UIKit.
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: Self.actionCellIdentifier)
@@ -145,7 +144,7 @@ final class ReportCrashViewController: SelectionTableViewController, UITextField
         suggestions = CrashCorrelation.suggestions(
             for: summary,
             primaryCrash: primaryReport?.crash,
-            among: library.summaries.value,
+            among: library.summaries.value
         )
         if let crash = primaryReport?.crash {
             hasMatchingDSYM = crash.images.contains { environment.dsyms.url(forUUID: $0.uuid) != nil }
@@ -204,14 +203,14 @@ final class ReportCrashViewController: SelectionTableViewController, UITextField
         switch row {
         case .primary:
             let cell = table.dequeueReusableCell(
-                withIdentifier: BundleReportCell.reuseIdentifier,
-                for: indexPath,
-            ) as! BundleReportCell
+                withIdentifier: ReportRowCell.reuseIdentifier,
+                for: indexPath
+            ) as! ReportRowCell
             if let primarySummary {
                 let reason = primaryReport.flatMap(ReportFormat.reason)
                 cell.configure(
                     with: primarySummary,
-                    detail: ReportFormat.subtitle(for: primarySummary, reason: reason),
+                    subtitle: ReportFormat.subtitle(for: primarySummary, reason: reason)
                 )
             }
             cell.selectionStyle = .none
@@ -220,12 +219,12 @@ final class ReportCrashViewController: SelectionTableViewController, UITextField
 
         case let .linked(id):
             let cell = table.dequeueReusableCell(
-                withIdentifier: BundleReportCell.reuseIdentifier,
-                for: indexPath,
-            ) as! BundleReportCell
+                withIdentifier: ReportRowCell.reuseIdentifier,
+                for: indexPath
+            ) as! ReportRowCell
             let relation = linked.first { $0.id == id }?.relation ?? .manual
             if let summary = summary(for: id) {
-                cell.configure(with: summary, detail: RelationText.label(for: relation))
+                cell.configure(with: summary, subtitle: RelationText.label(for: relation))
             }
             cell.selectionStyle = .none
             cell.accessoryType = .none
@@ -233,14 +232,14 @@ final class ReportCrashViewController: SelectionTableViewController, UITextField
 
         case let .suggestion(id):
             let cell = table.dequeueReusableCell(
-                withIdentifier: BundleReportCell.reuseIdentifier,
-                for: indexPath,
-            ) as! BundleReportCell
+                withIdentifier: ReportRowCell.reuseIdentifier,
+                for: indexPath
+            ) as! ReportRowCell
             let suggestion = suggestions.first { $0.id == id }
             if let suggestion {
                 cell.configure(
                     with: suggestion.summary,
-                    detail: RelationText.label(for: suggestion.relation),
+                    subtitle: RelationText.label(for: suggestion.relation)
                 )
                 // The plus is the whole of what the row offers and an image
                 // view says nothing: the cell's own line has to carry it.
@@ -258,19 +257,18 @@ final class ReportCrashViewController: SelectionTableViewController, UITextField
 
         case .addOther:
             let cell = table.dequeueReusableCell(withIdentifier: Self.actionCellIdentifier, for: indexPath)
-            var content = cell.defaultContentConfiguration()
-            content.text = String(localized: "Add Other Report…")
-            content.textProperties.color = view.tintColor
-            content.image = UIImage(systemName: "plus")
-            content.imageProperties.tintColor = view.tintColor
-            cell.contentConfiguration = content
-            cell.accessoryType = .disclosureIndicator
+            cell.configureAction(
+                title: String(localized: "Add Other Report…"),
+                symbol: "plus",
+                tint: view.tintColor,
+                accessoryType: .disclosureIndicator
+            )
             return cell
 
         case .title:
             let cell = table.dequeueReusableCell(
                 withIdentifier: FormTextFieldCell.reuseIdentifier,
-                for: indexPath,
+                for: indexPath
             ) as! FormTextFieldCell
             cell.textField.text = bundleTitle
             cell.textField.placeholder = String(localized: "Title")
@@ -288,12 +286,12 @@ final class ReportCrashViewController: SelectionTableViewController, UITextField
         case .notes:
             let cell = table.dequeueReusableCell(
                 withIdentifier: FormTextViewCell.reuseIdentifier,
-                for: indexPath,
+                for: indexPath
             ) as! FormTextViewCell
             cell.textView.inputAccessoryView = keyboardToolbar
             cell.configure(
                 text: notes,
-                placeholder: String(localized: "What were you doing when it happened?"),
+                placeholder: String(localized: "What were you doing when it happened?")
             )
             cell.onChange = { [weak self] text in
                 guard let self else { return }
@@ -307,21 +305,27 @@ final class ReportCrashViewController: SelectionTableViewController, UITextField
         case let .include(include):
             let cell = table.dequeueReusableCell(
                 withIdentifier: FormSwitchCell.reuseIdentifier,
-                for: indexPath,
+                for: indexPath
             ) as! FormSwitchCell
             cell.configure(
                 title: title(for: include),
                 detail: detail(for: include),
                 detailIsDescription: include == .systemState,
-                isOn: isOn(include),
+                isOn: isOn(include)
             )
             cell.onChange = { [weak self] isOn in self?.set(include, to: isOn) }
             return cell
 
         case .reviewSystemState:
-            let cell = table.dequeueReusableCell(withIdentifier: CollectedFileCell.reuseIdentifier, for: indexPath)
-            cell.textLabel?.text = String(localized: "Collected Files")
-            cell.detailTextLabel?.text = systemFiles.map { ReportFormat.byteCount(collectedByteCount($0)) }
+            let cell = table.dequeueReusableCell(withIdentifier: Self.actionCellIdentifier, for: indexPath)
+            var content = UIListContentConfiguration.valueCell()
+            content.text = String(localized: "Collected Files")
+            content.textProperties.lineBreakMode = .byTruncatingMiddle
+            content.secondaryText = systemFiles.map { ReportFormat.byteCount(collectedByteCount($0)) }
+            content.secondaryTextProperties.color = .secondaryLabel
+            cell.contentConfiguration = content
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = .default
             return cell
         }
     }
@@ -380,7 +384,7 @@ final class ReportCrashViewController: SelectionTableViewController, UITextField
 
     override func tableView(
         _: UITableView,
-        trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath,
+        trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath
     ) -> UISwipeActionsConfiguration? {
         guard case let .linked(id) = dataSource.itemIdentifier(for: indexPath) else { return nil }
         let remove = UIContextualAction(style: .destructive, title: String(localized: "Remove")) {
@@ -415,7 +419,7 @@ final class ReportCrashViewController: SelectionTableViewController, UITextField
         excluded.insert(primaryID)
         let picker = ReportPickerViewController(
             candidates: environment.library.summaries.value,
-            excluding: excluded,
+            excluding: excluded
         ) { [weak self] ids in
             guard let self else { return }
             linked.append(contentsOf: ids.map { .init(id: $0, relation: .manual) })
@@ -433,7 +437,7 @@ final class ReportCrashViewController: SelectionTableViewController, UITextField
         }
         navigationController?.pushViewController(
             SystemStateViewController(files: files),
-            animated: true,
+            animated: true
         )
     }
 
@@ -454,7 +458,7 @@ final class ReportCrashViewController: SelectionTableViewController, UITextField
         do {
             let collected = try await ProgressCard.run(
                 from: self,
-                title: String(localized: "Collecting System State…"),
+                title: String(localized: "Collecting System State…")
             ) { report in
                 await Self.collect(into: directory, packages: packages) { name in
                     Task { @MainActor in report(nil, name) }
@@ -490,7 +494,7 @@ final class ReportCrashViewController: SelectionTableViewController, UITextField
     @concurrent private nonisolated static func collect(
         into directory: URL,
         packages: DpkgDatabase?,
-        progress: @escaping @Sendable (String) -> Void,
+        progress: @escaping @Sendable (String) -> Void
     ) async -> [SystemStateFile] {
         SystemState.collect(into: directory, packages: packages, progress: progress)
     }
@@ -523,23 +527,19 @@ final class ReportCrashViewController: SelectionTableViewController, UITextField
                 notes: notes,
                 options: options,
                 includesDSYMs: includesDSYMs,
-                systemFiles: collected,
+                systemFiles: collected
             )
-            do {
-                let bundle = try await ProgressCard.run(
-                    from: self,
-                    title: String(localized: "Creating Report…"),
-                ) { report in
-                    try await ReportBundleBuilder.build(request, environment: self.environment) { fraction, stage in
-                        report(fraction, stage)
-                    }
+            let bundle = await ProgressCard.run(
+                from: self,
+                title: String(localized: "Creating Report…"),
+                failureTitle: String.LocalizationValue("Unable to Create Report")
+            ) { report in
+                try await ReportBundleBuilder.build(request, environment: self.environment) { fraction, stage in
+                    report(fraction, stage)
                 }
-                finish(with: bundle)
-            } catch is CancellationError {
-                return
-            } catch {
-                presentFailure("Unable to Create Report", error)
             }
+            guard let bundle else { return }
+            finish(with: bundle)
         }
     }
 

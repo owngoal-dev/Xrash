@@ -14,15 +14,6 @@ import XrashReport
 /// report that came out of a saved bundle is shown as it was filed and none of
 /// those verbs apply to it.
 final class ReportDetailViewController: UIViewController {
-    enum Segment {
-        /// The table: what died, who is suspected, the crashed stack.
-        case summary
-        /// The whole report rendered as the `.crash` text everyone knows.
-        case details
-        /// The file as it sits on disk.
-        case raw
-    }
-
     private let settings: AppSettings
 
     private let library: ReportLibrary?
@@ -39,21 +30,16 @@ final class ReportDetailViewController: UIViewController {
     private var detailsChild: ReportTextViewController?
     private var rawChild: ReportTextViewController?
     private var shownChild: UIViewController?
-    private var segment = Segment.summary
+    private(set) var segment = ReportPreferences.DefaultView.summary
 
     /// The first group of the ••• menu: the three views, the current one
     /// checked. The bar's title is the process, not a control.
     var segmentElements: [UIMenuElement] {
-        let choices: [(Segment, String, String)] = [
-            (.summary, String(localized: "Summary"), "list.bullet.rectangle"),
-            (.details, String(localized: "Details"), "doc.plaintext"),
-            (.raw, String(localized: "Raw"), "curlybraces"),
-        ]
-        return choices.map { choice, title, symbol in
+        ReportPreferences.DefaultView.allCases.map { choice in
             UIAction(
-                title: title,
-                image: UIImage(systemName: symbol),
-                state: choice == segment ? .on : .off,
+                title: choice.title,
+                image: UIImage(systemName: choice.symbolName),
+                state: choice == segment ? .on : .off
             ) { [weak self] _ in self?.select(choice) }
         }
     }
@@ -137,7 +123,7 @@ final class ReportDetailViewController: UIViewController {
         select(.raw)
     }
 
-    private func select(_ segment: Segment) {
+    private func select(_ segment: ReportPreferences.DefaultView) {
         self.segment = segment
         show(textChild(for: segment) ?? summaryChild)
         renderBarItems()
@@ -145,7 +131,7 @@ final class ReportDetailViewController: UIViewController {
 
     /// Built once and kept: re-rendering a megabyte of crash text on every
     /// flick between the segments is the one thing that would make them slow.
-    private func textChild(for segment: Segment) -> ReportTextViewController? {
+    private func textChild(for segment: ReportPreferences.DefaultView) -> ReportTextViewController? {
         guard let report = content?.report else { return nil }
         switch segment {
         case .summary:
@@ -175,7 +161,7 @@ final class ReportDetailViewController: UIViewController {
         let child = ReportTextViewController(
             title: title ?? String(localized: "Report"),
             text: text,
-            language: language,
+            language: language
         )
         // The container owns the bar; a child that installed its own would
         // fight it for the same navigation item.
@@ -215,7 +201,7 @@ final class ReportDetailViewController: UIViewController {
                 content = DetailContent(report: report)
                 summarise()
                 refreshChildren()
-                select(Segment(settings.preferences.value.defaultView))
+                select(settings.preferences.value.defaultView)
                 renderBarItems()
             } catch {
                 summaryChild.showFailure()
@@ -243,7 +229,7 @@ final class ReportDetailViewController: UIViewController {
                 group: report.crash?.process.bundleID == nil ? .service : .app,
                 date: report.header.timestamp ?? Date(),
                 byteCount: UInt64(report.rawText.utf8.count),
-                isSynced: false,
+                isSynced: false
             )
             made.bundleID = report.crash?.process.bundleID ?? report.header.bundleID
             made.appVersion = report.header.appVersion
@@ -323,7 +309,7 @@ final class ReportDetailViewController: UIViewController {
         guard reportID != nil, content?.report.crash != nil, !isSymbolicating else { return nil }
         return UIAction(
             title: hasSymbolicated ? String(localized: "Re-symbolicate") : String(localized: "Symbolicate"),
-            image: UIImage(systemName: "function"),
+            image: UIImage(systemName: "function")
         ) { [weak self] _ in
             Task { await self?.symbolicate(force: self?.hasSymbolicated == true, announces: true) }
         }
@@ -350,19 +336,9 @@ final class ReportDetailViewController: UIViewController {
                 UIDeferredMenuElement.uncached { [weak self] completion in
                     completion(self?.moreElements() ?? [])
                 },
-            ]),
+            ])
         )
         more.accessibilityLabel = String(localized: "More")
         navigationItem.rightBarButtonItems = isSymbolicating ? [more, spinnerItem] : [more]
-    }
-}
-
-extension ReportDetailViewController.Segment {
-    init(_ preference: ReportPreferences.DefaultView) {
-        switch preference {
-        case .summary: self = .summary
-        case .details: self = .details
-        case .raw: self = .raw
-        }
     }
 }

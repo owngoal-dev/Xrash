@@ -38,12 +38,7 @@ final class ThreadViewController: UITableViewController, UISearchResultsUpdating
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.backButtonDisplayMode = .minimal
 
-        let search = UISearchController(searchResultsController: nil)
-        search.searchResultsUpdater = self
-        search.obscuresBackgroundDuringPresentation = false
-        search.searchBar.placeholder = String(localized: "Search Frames")
-        navigationItem.searchController = search
-        definesPresentationContext = true
+        installSearch(placeholder: String(localized: "Search Frames"))
 
         tableView.register(FrameCell.self, forCellReuseIdentifier: FrameCell.reuseIdentifier)
         tableView.register(RegisterCell.self, forCellReuseIdentifier: RegisterCell.reuseIdentifier)
@@ -57,7 +52,7 @@ final class ThreadViewController: UITableViewController, UISearchResultsUpdating
                     with: frame,
                     index: index,
                     in: crash,
-                    emphasis: FrameCell.emphasis(of: frame, in: crash),
+                    emphasis: FrameCell.emphasis(of: frame, in: crash)
                 )
                 (cell as? FrameCell)?.menuProvider = { [weak self] in
                     guard let self else { return [] }
@@ -69,7 +64,7 @@ final class ThreadViewController: UITableViewController, UISearchResultsUpdating
                 let cell = tableView.dequeueReusableCell(withIdentifier: RegisterCell.reuseIdentifier, for: indexPath)
                 (cell as? RegisterCell)?.configure(
                     with: register,
-                    note: RegisterNotes.note(for: register, thread: thread, in: crash),
+                    note: RegisterNotes.note(for: register, thread: thread, in: crash)
                 )
                 return cell
             }
@@ -103,11 +98,8 @@ final class ThreadViewController: UITableViewController, UISearchResultsUpdating
             snapshot.appendItems(thread.registers.indices.map(Item.register), toSection: .registers)
         }
         dataSource.apply(snapshot, animatingDifferences: false)
-        tableView.setEmptyState(snapshot.numberOfItems == 0 ? .message(
-            symbolName: "magnifyingglass",
-            title: String(localized: "No Results"),
-            description: String(localized: "No frame in this thread matches “\(needle)”."),
-            actionTitle: nil,
+        tableView.setEmptyState(snapshot.numberOfItems == 0 ? .noResults(
+            String(localized: "No frame in this thread matches “\(needle)”.")
         ) : nil)
     }
 
@@ -130,7 +122,6 @@ private final class RegisterCell: UITableViewCell {
     private let nameLabel = UILabel()
     private let valueLabel = UILabel()
     private let noteLabel = UILabel()
-    private let menuButton = UIButton(type: .custom)
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -168,15 +159,7 @@ private final class RegisterCell: UITableViewCell {
             make.top.bottom.equalToSuperview().inset(8)
         }
 
-        menuButton.accessibilityLabel = String(localized: "More")
-        menuButton.showsMenuAsPrimaryAction = true
-        menuButton.menu = UIMenu(children: [
-            UIDeferredMenuElement.uncached { [weak self] completion in
-                completion(self?.copyActions().menuElements ?? [])
-            },
-        ])
-        contentView.addSubview(menuButton)
-        menuButton.snp.makeConstraints { $0.edges.equalToSuperview() }
+        _ = installMenuOverlay { [weak self] in self?.copyActions().menuElements ?? [] }
         // A name, a value and a note are one register, so they are one stop
         // and the label `configure` assembles is what is read — a cell is not
         // an accessibility element until it is told to be. That hides the

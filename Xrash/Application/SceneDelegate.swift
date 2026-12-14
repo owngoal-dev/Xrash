@@ -6,7 +6,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(
         _ scene: UIScene,
         willConnectTo _: UISceneSession,
-        options connectionOptions: UIScene.ConnectionOptions,
+        options connectionOptions: UIScene.ConnectionOptions
     ) {
         guard let windowScene = scene as? UIWindowScene else { return }
         Self.waitForFirstListing()
@@ -46,9 +46,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidBecomeActive(_: UIScene) {
         UpdateNotice.shared.presentIfPending(in: window)
-        // The helper may have been turned off in System Settings while the app
-        // was in the background.
-        MacLaunchAgent.shared.refresh()
         Task {
             await CrashNotice.shared.refreshAuthorization(requestIfNeeded: !WelcomeController.shouldPresent)
         }

@@ -1,3 +1,5 @@
+import SnapKit
+import Then
 import UIKit
 
 /// The welcome pages' typography and colours, ported with the pages themselves
@@ -81,4 +83,131 @@ enum WelcomeStyle {
     /// Where a page that opens on its heading starts it: where the first
     /// page's icon starts, its 28 of inset and the 64 above the icon.
     static let headingTopMargin: CGFloat = 92
+}
+
+/// Shared skeleton for the welcome flow pages: bar appearance, Return key
+/// shortcut, scroll container, optional accessory above the action bar, and
+/// heading/introduction header.
+class WelcomePageViewController: UIViewController {
+    let scrollView = UIScrollView().then { $0.alwaysBounceVertical = true }
+    let contentView = UIView()
+    let stackView = UIStackView().then {
+        $0.axis = .vertical
+        $0.spacing = 18
+        $0.alignment = .fill
+    }
+
+    private let primaryActionTitle: String
+    lazy var actionBar = WelcomeActionBar(title: primaryActionTitle) { [weak self] in
+        self?.didTapPrimaryAction()
+    }
+
+    init(primaryActionTitle: String, hidesBackButton: Bool = false) {
+        self.primaryActionTitle = primaryActionTitle
+        super.init(nibName: nil, bundle: nil)
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.hidesBackButton = hidesBackButton
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) is unavailable")
+    }
+
+    func didTapPrimaryAction() {}
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = WelcomeStyle.background
+        view.tintColor = WelcomeStyle.accent
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        navigationController?.view.tintColor = WelcomeStyle.accent
+    }
+
+    /// Return on a keyboard activates the page's primary button.
+    override var keyCommands: [UIKeyCommand]? {
+        [UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(activatePrimaryButton))]
+    }
+
+    @objc private func activatePrimaryButton() {
+        actionBar.activate()
+    }
+
+    func installPageLayout(
+        topInset: CGFloat = WelcomeStyle.headingTopMargin,
+        accessory: UIView? = nil,
+        accessorySpacing: CGFloat = 0,
+        configureAccessory: (ConstraintMaker) -> Void = { _ in }
+    ) {
+        scrollView.contentInsetAdjustmentBehavior = .never
+        scrollView.hideTopEdgeEffect()
+        view.addSubview(scrollView)
+        scrollView.addSubview(contentView)
+        contentView.addSubview(stackView)
+        if let accessory {
+            view.addSubview(accessory)
+        }
+        view.addSubview(actionBar)
+
+        scrollView.snp.makeConstraints { x in
+            x.top.equalToSuperview()
+            x.leading.trailing.equalTo(view.safeAreaLayoutGuide)
+            if let accessory {
+                x.bottom.equalTo(accessory.snp.top).offset(-accessorySpacing)
+            } else {
+                x.bottom.equalTo(actionBar.snp.top)
+            }
+        }
+        contentView.snp.makeConstraints { x in
+            x.edges.equalToSuperview()
+            x.width.equalTo(scrollView.snp.width)
+        }
+        stackView.snp.makeConstraints { x in
+            x.top.equalToSuperview().inset(topInset)
+            x.bottom.equalToSuperview().inset(28)
+            x.leading.trailing.equalToSuperview().inset(WelcomeStyle.horizontalMargin)
+        }
+        if let accessory {
+            accessory.snp.makeConstraints(configureAccessory)
+        }
+        actionBar.snp.makeConstraints { x in
+            x.leading.trailing.bottom.equalToSuperview()
+        }
+    }
+
+    func addHeader(title: String, intro: String, shrinksTitle: Bool = false) {
+        let heading = UILabel().then {
+            $0.text = title
+            $0.font = WelcomeStyle.titleFont
+            $0.textColor = WelcomeStyle.titleColor
+            $0.numberOfLines = 1
+            if shrinksTitle {
+                $0.adjustsFontSizeToFitWidth = true
+                $0.minimumScaleFactor = 0.7
+            }
+        }
+        let introLabel = UILabel().then {
+            $0.text = intro
+            $0.font = WelcomeStyle.subtitleFont
+            $0.adjustsFontForContentSizeCategory = true
+            $0.textColor = WelcomeStyle.detailColor
+            $0.numberOfLines = 0
+        }
+        stackView.addArrangedSubview(heading)
+        stackView.addArrangedSubview(introLabel)
+        stackView.setCustomSpacing(8, after: heading)
+    }
+}
+
+extension UIScrollView {
+    /// iOS 26 blurs whatever scrolls under the top edge. On a welcome page
+    /// that edge is the heading's own margin, and the blur sat on the heading.
+    func hideTopEdgeEffect() {
+        if #available(iOS 26.0, *) {
+            topEdgeEffect.isHidden = true
+        }
+    }
 }

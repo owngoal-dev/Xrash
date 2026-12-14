@@ -1,79 +1,6 @@
 import SnapKit
 import Then
 import UIKit
-import XrashReport
-
-/// A report inside a bundle: the same tile and wording as a list row, with
-/// the relation in place of the reason, because on these screens what matters
-/// about a linked crash is why it is linked.
-final class BundleReportCell: UITableViewCell {
-    static let reuseIdentifier = "BundleReportCell"
-
-    private let iconView = ReportIconView()
-    private let titleLabel = UILabel()
-    private let subtitleLabel = UILabel()
-    private let dateLabel = UILabel()
-
-    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-        super.init(style: style, reuseIdentifier: reuseIdentifier)
-        // The row is one sentence, not four stops with the separators between
-        // them: a cell is not an accessibility element until it is told to be,
-        // and the label `configure` assembles is read only once it is one.
-        // Nothing in here answers a touch, so nothing is hidden by saying so.
-        isAccessibilityElement = true
-        titleLabel.do {
-            $0.font = .preferredFont(forTextStyle: .body)
-            $0.lineBreakMode = .byTruncatingTail
-        }
-        for label in [subtitleLabel, dateLabel] {
-            label.do {
-                $0.font = .preferredFont(forTextStyle: .footnote)
-                $0.textColor = .secondaryLabel
-                $0.lineBreakMode = .byTruncatingTail
-            }
-        }
-        dateLabel.do {
-            $0.textAlignment = .right
-            $0.setContentCompressionResistancePriority(.required, for: .horizontal)
-            $0.setContentHuggingPriority(.required, for: .horizontal)
-        }
-        for label in [titleLabel, subtitleLabel, dateLabel] {
-            label.adjustsFontForContentSizeCategory = true
-        }
-
-        let names = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel]).then {
-            $0.axis = .vertical
-            $0.spacing = 2
-        }
-        let content = UIStackView(arrangedSubviews: [iconView, names, dateLabel]).then {
-            $0.alignment = .center
-            $0.spacing = 10
-        }
-        contentView.addSubview(content)
-        iconView.snp.makeConstraints { $0.size.equalTo(ReportIconView.size) }
-        content.snp.makeConstraints { make in
-            make.leading.trailing.equalTo(contentView.layoutMarginsGuide)
-            make.top.bottom.equalToSuperview().inset(9)
-        }
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) is unavailable")
-    }
-
-    func configure(with summary: ReportSummary, detail: String? = nil) {
-        // A recycled row keeps whatever accessory its last use gave it.
-        accessoryView = nil
-        accessoryType = .none
-        iconView.configure(with: summary)
-        titleLabel.text = summary.processName
-        subtitleLabel.text = detail ?? ReportFormat.subtitle(for: summary, reason: nil)
-        dateLabel.text = ReportFormat.date(summary.date)
-        accessibilityLabel = [titleLabel.text, subtitleLabel.text, dateLabel.text]
-            .compactMap(\.self).joined(separator: ", ")
-    }
-}
 
 /// One line of editable text in a form: the bundle's title.
 final class FormTextFieldCell: UITableViewCell {
@@ -160,22 +87,6 @@ final class FormTextViewCell: UITableViewCell, UITextViewDelegate {
     func textViewDidChange(_ textView: UITextView) {
         placeholderLabel.isHidden = !textView.text.isEmpty
         onChange?(textView.text)
-    }
-}
-
-final class CollectedFileCell: UITableViewCell {
-    static let reuseIdentifier = "collectedFile"
-
-    override init(style _: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-        super.init(style: .value1, reuseIdentifier: reuseIdentifier)
-        textLabel?.lineBreakMode = .byTruncatingMiddle
-        detailTextLabel?.textColor = .secondaryLabel
-        accessoryType = .disclosureIndicator
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) is unavailable")
     }
 }
 

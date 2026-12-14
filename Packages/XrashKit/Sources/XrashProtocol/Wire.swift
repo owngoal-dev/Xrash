@@ -40,8 +40,6 @@ public enum XrashWireKey {
     public static let payload = "payload"
     public static let path = "path"
     public static let descriptor = "fd"
-    /// `errno` of the failing call, when there was one.
-    public static let errorNumber = "errno"
 }
 
 public enum XrashWire {
@@ -90,9 +88,13 @@ public struct NoticePolicy: Codable, Equatable, Sendable {
     /// carries is this plus what the daemon has announced since.
     public var unreadCount: Int
 
+    public var isValid: Bool {
+        hiddenProcessNames.count <= Self.maximumHiddenProcessNameCount
+    }
+
     public init(
         isEnabled: Bool, kinds: Set<String>, hiddenProcessNames: Set<String>, unreadCount: Int,
-        categories: Set<String>? = nil,
+        categories: Set<String>? = nil
     ) {
         self.isEnabled = isEnabled
         self.kinds = kinds

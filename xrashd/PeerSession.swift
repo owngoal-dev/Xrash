@@ -17,7 +17,7 @@ final class PeerSession {
         connection: xpc_connection_t,
         installRoot: String,
         announcer: ReportAnnouncer?,
-        onInvalidation: @escaping () -> Void,
+        onInvalidation: @escaping () -> Void
     ) {
         self.connection = connection
         self.installRoot = installRoot
@@ -43,7 +43,7 @@ final class PeerSession {
         xpc_dictionary_set_uint64(reply, XrashWireKey.version, XrashWire.version)
         guard xpc_dictionary_get_uint64(request, XrashWireKey.version) == XrashWire.version,
               let operation = XrashOperation(
-                  rawValue: xpc_dictionary_get_uint64(request, XrashWireKey.operation),
+                  rawValue: xpc_dictionary_get_uint64(request, XrashWireKey.operation)
               ),
               handshakeComplete != (operation == .hello)
         else {
@@ -115,7 +115,7 @@ final class PeerSession {
     private func setNoticePolicy(_ request: xpc_object_t, _ reply: xpc_object_t) {
         guard let payload = data(XrashWireKey.payload, in: request),
               let policy = try? XrashWire.decode(NoticePolicy.self, from: payload),
-              policy.hiddenProcessNames.count <= NoticePolicy.maximumHiddenProcessNameCount
+              policy.isValid
         else {
             return send(reply, .invalidRequest)
         }
@@ -171,7 +171,7 @@ final class PeerSession {
         guard let path = PathGuard.regularFile(candidate, below: roots) else { return false }
         let directory = open(
             (path as NSString).deletingLastPathComponent,
-            O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC,
+            O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
         )
         guard directory >= 0 else { return false }
         defer { close(directory) }
@@ -202,12 +202,10 @@ final class PeerSession {
         send(reply, .success)
     }
 
-    /// Sends `descriptor` and closes our copy; a negative one reports `errno`.
+    /// Sends `descriptor` and closes our copy; a negative one maps `errno` to a reply code.
     private func sendDescriptor(_ descriptor: Int32, in reply: xpc_object_t) {
         guard descriptor >= 0 else {
-            let code = errno
-            xpc_dictionary_set_int64(reply, XrashWireKey.errorNumber, Int64(code))
-            return send(reply, code == ENOENT ? .notFound : .operationFailed)
+            return send(reply, errno == ENOENT ? .notFound : .operationFailed)
         }
         xpc_dictionary_set_fd(reply, XrashWireKey.descriptor, descriptor)
         close(descriptor)

@@ -33,13 +33,7 @@ final class InspectorListViewController: UITableViewController, UISearchResultsU
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.backButtonDisplayMode = .minimal
 
-        let search = UISearchController(searchResultsController: nil)
-        search.searchResultsUpdater = self
-        search.obscuresBackgroundDuringPresentation = false
-        search.searchBar.placeholder = String(localized: "Search")
-        navigationItem.searchController = search
-        navigationItem.hidesSearchBarWhenScrolling = true
-        definesPresentationContext = true
+        installSearch(placeholder: String(localized: "Search"))
 
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
         dataSource = SectionedTableDataSource(tableView: tableView) { tableView, indexPath, entry in
@@ -80,18 +74,15 @@ final class InspectorListViewController: UITableViewController, UISearchResultsU
             snapshot.appendItems(shown)
         }
         dataSource.apply(snapshot, animatingDifferences: false)
-        tableView.setEmptyState(shown.isEmpty ? .message(
-            symbolName: "magnifyingglass",
-            title: String(localized: "No Results"),
-            description: String(localized: "Nothing in this list matches “\(searchText)”."),
-            actionTitle: nil,
+        tableView.setEmptyState(shown.isEmpty ? .noResults(
+            String(localized: "Nothing in this list matches “\(searchText)”.")
         ) : nil)
     }
 
     override func tableView(
         _: UITableView,
         contextMenuConfigurationForRowAt indexPath: IndexPath,
-        point _: CGPoint,
+        point _: CGPoint
     ) -> UIContextMenuConfiguration? {
         guard let entry = dataSource.itemIdentifier(for: indexPath) else { return nil }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in

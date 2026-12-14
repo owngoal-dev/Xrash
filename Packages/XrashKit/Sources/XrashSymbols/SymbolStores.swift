@@ -29,41 +29,102 @@ public struct DSYMRecord: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// Shared `index.plist` persistence and locking for `DSYMStore` and
+/// `SystemSymbolStore`. Each store's payload keeps its own stored property name
+/// (`records` / `sets`) so existing on-disk plists keep decoding unchanged.
+protocol StoreIndexPayload: Codable {
+    associatedtype Item: Identifiable where Item.ID == String
+    var revision: Int { get set }
+    var items: [Item] { get set }
+    init()
+}
+
+final class StoreIndex<Payload: StoreIndexPayload>: @unchecked Sendable {
+    private let indexURL: URL
+    // ponytail: one lock for the whole store. Imports are rare and a lookup is
+    // a dictionary hit; per-record locking would buy nothing measurable.
+    private let lock = NSLock()
+    private var payload = Payload()
+
+    init(directory: URL) {
+        indexURL = directory.appendingPathComponent("index.plist")
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        if let data = try? Data(contentsOf: indexURL),
+           let stored = try? PropertyListDecoder().decode(Payload.self, from: data)
+        {
+            payload = stored
+        }
+    }
+
+    var revision: Int {
+        lock.locked { payload.revision }
+    }
+
+    var items: [Payload.Item] {
+        lock.locked { payload.items }
+    }
+
+    func read<T>(_ body: ([Payload.Item]) -> T) -> T {
+        lock.locked { body(payload.items) }
+    }
+
+    func upsert(_ newItems: [Payload.Item]) {
+        lock.locked {
+            for item in newItems {
+                payload.items.removeAll { $0.id == item.id }
+                payload.items.append(item)
+            }
+            payload.revision += 1
+            save()
+        }
+    }
+
+    func remove(id: String, cleanup: () -> Void) -> Bool {
+        lock.locked {
+            guard payload.items.contains(where: { $0.id == id }) else { return false }
+            payload.items.removeAll { $0.id == id }
+            payload.revision += 1
+            save()
+            cleanup()
+            return true
+        }
+    }
+
+    private func save() {
+        guard let data = try? PropertyListEncoder().encode(payload) else { return }
+        try? data.write(to: indexURL, options: .atomic)
+    }
+}
+
 /// Imported dSYMs, copied into `directory` and indexed by UUID.
 public final class DSYMStore: @unchecked Sendable {
     /// Posted after a mutation, outside the store lock, on the caller's thread.
     public static let didChangeNotification = Notification.Name("DSYMStore.didChange")
 
-    private struct Index: Codable {
+    private struct Index: StoreIndexPayload {
         var revision = 0
         var records = [DSYMRecord]()
+        var items: [DSYMRecord] {
+            get { records }
+            set { records = newValue }
+        }
     }
 
     private let directory: URL
-    private let indexURL: URL
-    // ponytail: one lock for the whole store. Imports are rare and a lookup is
-    // a dictionary hit; per-record locking would buy nothing measurable.
-    private let lock = NSLock()
-    private var index = Index()
+    private let index: StoreIndex<Index>
 
     public init(directory: URL) {
         self.directory = directory
-        indexURL = directory.appendingPathComponent("index.plist")
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        if let data = try? Data(contentsOf: indexURL),
-           let stored = try? PropertyListDecoder().decode(Index.self, from: data)
-        {
-            index = stored
-        }
+        index = StoreIndex(directory: directory)
     }
 
     /// Bumped by every import and removal; symbolication caches key on it.
     public var revision: Int {
-        lock.locked { index.revision }
+        index.revision
     }
 
     public var records: [DSYMRecord] {
-        lock.locked { index.records }
+        index.items
     }
 
     /// A `.dSYM` bundle, a bare DWARF Mach-O, or a directory holding either.
@@ -105,34 +166,19 @@ public final class DSYMStore: @unchecked Sendable {
                     binaryName: candidate.lastPathComponent,
                     arch: slice.arch,
                     byteCount: slice.byteCount,
-                    imported: Date(),
+                    imported: Date()
                 ))
             }
         }
         guard !imported.isEmpty else { throw SymbolStoreFailure.noDebugSymbols }
 
-        lock.locked {
-            for record in imported {
-                index.records.removeAll { $0.id == record.id }
-                index.records.append(record)
-            }
-            index.revision += 1
-            save()
-        }
+        index.upsert(imported)
         NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
         return imported
     }
 
     public func remove(uuid: String) throws {
-        let changed = lock.locked {
-            guard index.records.contains(where: { $0.id == uuid }) else { return false }
-            index.records.removeAll { $0.id == uuid }
-            index.revision += 1
-            save()
-            try? FileManager.default.removeItem(at: storedURL(for: uuid))
-            return true
-        }
-        if changed {
+        if index.remove(id: uuid, cleanup: { try? FileManager.default.removeItem(at: storedURL(for: uuid)) }) {
             NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
         }
     }
@@ -140,8 +186,8 @@ public final class DSYMStore: @unchecked Sendable {
     /// The stored DWARF file for an image UUID.
     public func url(forUUID uuid: String) -> URL? {
         let uuid = uuid.uppercased()
-        return lock.locked {
-            guard index.records.contains(where: { $0.id == uuid }) else { return nil }
+        return index.read { records in
+            guard records.contains(where: { $0.id == uuid }) else { return nil }
             let url = storedURL(for: uuid)
             return FileManager.default.fileExists(atPath: url.path) ? url : nil
         }
@@ -149,11 +195,6 @@ public final class DSYMStore: @unchecked Sendable {
 
     private func storedURL(for uuid: String) -> URL {
         directory.appendingPathComponent("\(uuid.uppercased()).dwarf")
-    }
-
-    private func save() {
-        guard let data = try? PropertyListEncoder().encode(index) else { return }
-        try? data.write(to: indexURL, options: .atomic)
     }
 
     /// Everything under `url` that might be a Mach-O: the file itself, the
@@ -197,33 +238,29 @@ public final class SystemSymbolStore: @unchecked Sendable {
     /// Posted after a mutation, outside the store lock, on the caller's thread.
     public static let didChangeNotification = Notification.Name("SystemSymbolStore.didChange")
 
-    private struct Index: Codable {
+    private struct Index: StoreIndexPayload {
         var revision = 0
         var sets = [SystemSymbolSet]()
-    }
-
-    private let directory: URL
-    private let indexURL: URL
-    private let lock = NSLock()
-    private var index = Index()
-
-    public init(directory: URL) {
-        self.directory = directory
-        indexURL = directory.appendingPathComponent("index.plist")
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        if let data = try? Data(contentsOf: indexURL),
-           let stored = try? PropertyListDecoder().decode(Index.self, from: data)
-        {
-            index = stored
+        var items: [SystemSymbolSet] {
+            get { sets }
+            set { sets = newValue }
         }
     }
 
+    private let directory: URL
+    private let index: StoreIndex<Index>
+
+    public init(directory: URL) {
+        self.directory = directory
+        index = StoreIndex(directory: directory)
+    }
+
     public var revision: Int {
-        lock.locked { index.revision }
+        index.revision
     }
 
     public var sets: [SystemSymbolSet] {
-        lock.locked { index.sets }
+        index.items
     }
 
     /// The table extracted for one image of one OS build, or nil when that
@@ -254,7 +291,7 @@ public final class SystemSymbolStore: @unchecked Sendable {
     /// actually names; this is the one the app's button runs.
     public func extractCurrentSystem(
         openImage: @escaping ImageOpener,
-        progress: @escaping @Sendable (Double, String) -> Void,
+        progress: @escaping @Sendable (Double, String) -> Void
     ) async throws -> SystemSymbolSet {
         try await extract(only: nil, maximumImages: nil, openImage: openImage, progress: progress)
     }
@@ -269,7 +306,7 @@ public final class SystemSymbolStore: @unchecked Sendable {
     public func extract(
         images: Set<UUID>,
         openImage: @escaping ImageOpener,
-        progress: @escaping @Sendable (Double, String) -> Void,
+        progress: @escaping @Sendable (Double, String) -> Void
     ) async throws -> SystemSymbolSet {
         try await extract(only: images, maximumImages: nil, openImage: openImage, progress: progress)
     }
@@ -279,7 +316,7 @@ public final class SystemSymbolStore: @unchecked Sendable {
     func extractCurrentSystem(
         openImage: @escaping ImageOpener,
         maximumImages: Int?,
-        progress: @escaping @Sendable (Double, String) -> Void,
+        progress: @escaping @Sendable (Double, String) -> Void
     ) async throws -> SystemSymbolSet {
         try await extract(only: nil, maximumImages: maximumImages, openImage: openImage, progress: progress)
     }
@@ -290,7 +327,7 @@ public final class SystemSymbolStore: @unchecked Sendable {
         only wanted: Set<UUID>?,
         maximumImages: Int?,
         openImage: @escaping ImageOpener,
-        progress: @escaping @Sendable (Double, String) -> Void,
+        progress: @escaping @Sendable (Double, String) -> Void
     ) async throws -> SystemSymbolSet {
         guard let cacheURL = Self.sharedCacheURL() else { throw SymbolStoreFailure.noSharedCache }
         // The cache files are root 0755, so a path is enough and MachOKit —
@@ -344,12 +381,7 @@ public final class SystemSymbolStore: @unchecked Sendable {
         }
 
         let set = Self.extractedSet(build: build, in: destination)
-        lock.locked {
-            index.sets.removeAll { $0.id == build }
-            index.sets.append(set)
-            index.revision += 1
-            save()
-        }
+        index.upsert([set])
         NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
         return set
     }
@@ -359,7 +391,7 @@ public final class SystemSymbolStore: @unchecked Sendable {
     private static func extractedSet(build: String, in destination: URL) -> SystemSymbolSet {
         let files = (try? FileManager.default.contentsOfDirectory(
             at: destination,
-            includingPropertiesForKeys: [.fileSizeKey],
+            includingPropertiesForKeys: [.fileSizeKey]
         )) ?? []
         let tables = files.filter { $0.pathExtension == "symbols" }
         return SystemSymbolSet(
@@ -368,27 +400,14 @@ public final class SystemSymbolStore: @unchecked Sendable {
             byteCount: tables.reduce(0) { total, url in
                 total + UInt64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
             },
-            extracted: Date(),
+            extracted: Date()
         )
     }
 
     public func remove(build: String) throws {
-        let changed = lock.locked {
-            guard index.sets.contains(where: { $0.id == build }) else { return false }
-            index.sets.removeAll { $0.id == build }
-            index.revision += 1
-            save()
-            try? FileManager.default.removeItem(at: directory.appendingPathComponent(build))
-            return true
-        }
-        if changed {
+        if index.remove(id: build, cleanup: { try? FileManager.default.removeItem(at: directory.appendingPathComponent(build)) }) {
             NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
         }
-    }
-
-    private func save() {
-        guard let data = try? PropertyListEncoder().encode(index) else { return }
-        try? data.write(to: indexURL, options: .atomic)
     }
 
     /// The cache's unmapped local symbols, which on iOS live in a `.symbols`
@@ -418,7 +437,7 @@ public final class SystemSymbolStore: @unchecked Sendable {
         }
 
         private static func ranges(
-            _ entries: AnyRandomAccessCollection<any DyldCacheLocalSymbolsEntryProtocol>,
+            _ entries: AnyRandomAccessCollection<any DyldCacheLocalSymbolsEntryProtocol>
         ) -> [UInt64: Range<Int>] {
             var ranges = [UInt64: Range<Int>]()
             for entry in entries where entry.nlistCount > 0 {
@@ -469,7 +488,7 @@ public final class SystemSymbolStore: @unchecked Sendable {
                 guard type & symbolStabMask == 0, type & symbolTypeMask == symbolTypeSection else { return nil }
                 return (
                     Int(bytes.loadUnaligned(fromByteOffset: at, as: UInt32.self)),
-                    bytes.loadUnaligned(fromByteOffset: at + 8, as: UInt64.self),
+                    bytes.loadUnaligned(fromByteOffset: at + 8, as: UInt64.self)
                 )
             }
         }
@@ -487,7 +506,7 @@ public final class SystemSymbolStore: @unchecked Sendable {
     private static func symbolTable(
         for machO: MachOFile,
         locals: LocalSymbols,
-        strings: StringPool,
+        strings: StringPool
     ) -> SymbolTable? {
         guard let text = machO.loadCommands
             .infos(of: LoadCommand.segment64)

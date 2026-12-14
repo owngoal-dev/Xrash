@@ -8,7 +8,7 @@
     private func xrashCreateMachServiceConnection(
         _ name: UnsafePointer<CChar>,
         _ queue: DispatchQueue?,
-        _ flags: UInt64,
+        _ flags: UInt64
     ) -> xpc_connection_t?
 
     public enum XrashClientError: Error, Equatable, Sendable {
@@ -40,7 +40,7 @@
         private let queue = DispatchQueue(
             label: "wiki.qaq.xrash.client.xpc",
             qos: .userInitiated,
-            autoreleaseFrequency: .workItem,
+            autoreleaseFrequency: .workItem
         )
         private var connection: xpc_connection_t?
         private var hello: HelloReply?
@@ -125,39 +125,21 @@
 
         /// Returns the paths that could not be removed.
         public func deleteReports(at paths: [String]) async throws -> [String] {
-            let payload = try XrashWire.encode(paths)
-            return try await decodedPayload(of: request(.deleteReports) { message in
-                payload.withUnsafeBytes {
-                    xpc_dictionary_set_data(message, XrashWireKey.payload, $0.baseAddress!, $0.count)
-                }
-            })
+            let reply = try await send(.deleteReports, payload: paths)
+            guard reply.code == .success else { throw XrashClientError.failed }
+            return try decodedPayload(of: reply)
         }
 
         /// Throws when this daemon does not announce: it answers `refused` when
         /// it cannot post for the app, `invalidRequest` when it is an older one.
         public func setNoticePolicy(_ policy: NoticePolicy) async throws {
-            _ = try await connect()
-            defer { scheduleGoodbye() }
-            let payload = try XrashWire.encode(policy)
-            let reply = try await send(.setCategorizedNoticePolicy) { message in
-                payload.withUnsafeBytes {
-                    xpc_dictionary_set_data(message, XrashWireKey.payload, $0.baseAddress!, $0.count)
-                }
-            }
-            if reply.descriptor >= 0 {
-                close(reply.descriptor)
-            }
+            let reply = try await send(.setCategorizedNoticePolicy, payload: policy)
             if reply.code == .invalidRequest {
                 // An older daemon may still hold the previously enabled
                 // policy. Silence it before falling back to app-side posting.
                 var disabled = policy
                 disabled.isEnabled = false
-                let legacy = try XrashWire.encode(disabled)
-                _ = try? await request(.setNoticePolicy) { message in
-                    legacy.withUnsafeBytes {
-                        xpc_dictionary_set_data(message, XrashWireKey.payload, $0.baseAddress!, $0.count)
-                    }
-                }
+                _ = try? await send(.setNoticePolicy, payload: disabled)
             }
             guard reply.code == .success else { throw XrashClientError.failed }
         }
@@ -173,7 +155,7 @@
 
         private func request(
             _ operation: XrashOperation,
-            fill: ((xpc_object_t) -> Void)? = nil,
+            fill: ((xpc_object_t) -> Void)? = nil
         ) async throws -> Reply {
             _ = try await connect()
             let reply = try await send(operation, fill: fill)
@@ -187,9 +169,24 @@
             return reply
         }
 
+        private func send(_ operation: XrashOperation, payload: some Encodable) async throws -> Reply {
+            _ = try await connect()
+            defer { scheduleGoodbye() }
+            let data = try XrashWire.encode(payload)
+            let reply = try await send(operation) { message in
+                data.withUnsafeBytes {
+                    xpc_dictionary_set_data(message, XrashWireKey.payload, $0.baseAddress!, $0.count)
+                }
+            }
+            if reply.descriptor >= 0 {
+                close(reply.descriptor)
+            }
+            return reply
+        }
+
         private func send(
             _ operation: XrashOperation,
-            fill: ((xpc_object_t) -> Void)? = nil,
+            fill: ((xpc_object_t) -> Void)? = nil
         ) async throws -> Reply {
             guard let connection else { throw XrashClientError.unavailable }
             let message = xpc_dictionary_create(nil, nil, 0)
@@ -219,7 +216,7 @@
             return .success(Reply(
                 code: code,
                 payload: payload,
-                descriptor: xpc_dictionary_dup_fd(object, XrashWireKey.descriptor),
+                descriptor: xpc_dictionary_dup_fd(object, XrashWireKey.descriptor)
             ))
         }
 

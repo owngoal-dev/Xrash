@@ -19,7 +19,7 @@ final class GitHubReleasesViewController: SelectionTableViewController, UISearch
 
     init(
         repository: GitHubReleaseSymbols.Repository,
-        store: DSYMStore,
+        store: DSYMStore
     ) {
         self.repository = repository
         self.store = store
@@ -36,13 +36,7 @@ final class GitHubReleasesViewController: SelectionTableViewController, UISearch
         title = repository.name
         navigationItem.largeTitleDisplayMode = .never
 
-        let search = UISearchController(searchResultsController: nil)
-        search.searchResultsUpdater = self
-        search.obscuresBackgroundDuringPresentation = false
-        search.searchBar.placeholder = String(localized: "Search releases")
-        navigationItem.searchController = search
-        navigationItem.hidesSearchBarWhenScrolling = true
-        definesPresentationContext = true
+        installSearch(placeholder: String(localized: "Search releases"))
 
         refreshControl = UIRefreshControl()
         refreshControl?.addAction(UIAction { [weak self] _ in self?.load() }, for: .valueChanged)
@@ -60,7 +54,7 @@ final class GitHubReleasesViewController: SelectionTableViewController, UISearch
             content.secondaryTextProperties.numberOfLines = 2
             let isImported = hasSymbols && imported.isSuperset(of: release.symbolAssets)
             content.image = UIImage(
-                systemName: isImported ? "checkmark.circle.fill" : hasSymbols ? "arrow.down.circle" : "tag",
+                systemName: isImported ? "checkmark.circle.fill" : hasSymbols ? "arrow.down.circle" : "tag"
             )
             content.imageProperties.tintColor = hasSymbols ? view.tintColor : .secondaryLabel
             cell.contentConfiguration = content
@@ -114,21 +108,16 @@ final class GitHubReleasesViewController: SelectionTableViewController, UISearch
                 symbolName: "exclamationmark.triangle",
                 title: String(localized: "Unable to Load Releases"),
                 description: failure.localizedDescription,
-                actionTitle: String(localized: "Try Again"),
+                actionTitle: String(localized: "Try Again")
             )) { [weak self] in self?.load() }
         } else if !query.isEmpty {
-            tableView.setEmptyState(.message(
-                symbolName: "magnifyingglass",
-                title: String(localized: "No Results"),
-                description: String(localized: "No release matches “\(query)”."),
-                actionTitle: nil,
-            ))
+            tableView.setEmptyState(.noResults(String(localized: "No release matches “\(query)”.")))
         } else {
             tableView.setEmptyState(.message(
                 symbolName: "tag",
                 title: String(localized: "No Releases"),
                 description: String(localized: "That repository has no releases."),
-                actionTitle: nil,
+                actionTitle: nil
             ))
         }
     }
@@ -172,7 +161,7 @@ final class GitHubReleasesViewController: SelectionTableViewController, UISearch
                 GitHubAssetsViewController(assets: assets, imported: imported) { [weak self] asset, done in
                     self?.download(asset, done: done)
                 },
-                animated: true,
+                animated: true
             )
         }
     }
@@ -195,38 +184,34 @@ final class GitHubReleasesViewController: SelectionTableViewController, UISearch
                 try? FileManager.default.removeItem(at: destination.deletingLastPathComponent())
                 (presenter as? SelectionTableViewController)?.deselectFinishedAction()
             }
-            do {
-                let imported = try await ProgressCard.run(
-                    // The archive list may be the page on top.
-                    from: presenter,
-                    title: String(localized: "Importing Symbols"),
-                ) { report in
-                    try FileManager.default.createDirectory(
-                        at: destination.deletingLastPathComponent(),
-                        withIntermediateDirectories: true,
-                    )
-                    report(0, String(localized: "Downloading \(asset.name)…"))
-                    try await GitHubReleaseSymbols.download(asset, to: destination) { fraction, bytes in
-                        Task { @MainActor in
-                            report(fraction, String(localized: "Downloaded \(ReportFormat.byteCount(UInt64(bytes)))"))
-                        }
+            let imported = await ProgressCard.run(
+                // The archive list may be the page on top.
+                from: presenter,
+                title: String(localized: "Importing Symbols"),
+                failureTitle: String.LocalizationValue("Unable to Import Symbols")
+            ) { report in
+                try FileManager.default.createDirectory(
+                    at: destination.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                report(0, String(localized: "Downloading \(asset.name)…"))
+                try await GitHubReleaseSymbols.download(asset, to: destination) { fraction, bytes in
+                    Task { @MainActor in
+                        report(fraction, String(localized: "Downloaded \(ReportFormat.byteCount(UInt64(bytes)))"))
                     }
-                    report(nil, String(localized: "Unpacking \(asset.name)…"))
-                    return try await DSYMImport.runDetached(at: destination, into: store)
                 }
-                Toast.show(imported > 0
-                    ? String(inflecting: "Imported ^[\(imported) dSYM file](inflect: true)")
-                    : String(localized: "Every dSYM in that archive was already imported"))
-                self.imported.insert(asset)
-                done()
-                var snapshot = dataSource.snapshot()
-                snapshot.reconfigureItems(snapshot.itemIdentifiers)
-                await dataSource.apply(snapshot, animatingDifferences: false)
-            } catch is CancellationError {
-                return
-            } catch {
-                presenter.presentFailure("Unable to Import Symbols", error)
+                report(nil, String(localized: "Unpacking \(asset.name)…"))
+                return try await DSYMImport.runDetached(at: destination, into: store)
             }
+            guard let imported else { return }
+            Toast.show(imported > 0
+                ? String(inflecting: "Imported ^[\(imported) dSYM file](inflect: true)")
+                : String(localized: "Every dSYM in that archive was already imported"))
+            self.imported.insert(asset)
+            done()
+            var snapshot = dataSource.snapshot()
+            snapshot.reconfigureItems(snapshot.itemIdentifiers)
+            await dataSource.apply(snapshot, animatingDifferences: false)
         }
     }
 }
@@ -241,7 +226,7 @@ private final class GitHubAssetsViewController: SelectionTableViewController {
     init(
         assets: [GitHubReleaseSymbols.Asset],
         imported: Set<GitHubReleaseSymbols.Asset>,
-        onPick: @escaping (GitHubReleaseSymbols.Asset, @escaping () -> Void) -> Void,
+        onPick: @escaping (GitHubReleaseSymbols.Asset, @escaping () -> Void) -> Void
     ) {
         self.assets = assets
         self.imported = imported
@@ -278,7 +263,7 @@ private final class GitHubAssetsViewController: SelectionTableViewController {
         content.secondaryText = ReportFormat.byteCount(UInt64(max(asset.byteCount, 0)))
         content.secondaryTextProperties.color = .secondaryLabel
         content.image = UIImage(
-            systemName: imported.contains(asset) ? "checkmark.circle.fill" : "arrow.down.circle",
+            systemName: imported.contains(asset) ? "checkmark.circle.fill" : "arrow.down.circle"
         )
         cell.contentConfiguration = content
         // The glyph is the whole difference between a downloaded archive and

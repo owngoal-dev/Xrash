@@ -23,7 +23,7 @@ import XrashSymbols
 /// does it. `Continue in Background` leaves whatever is still running to finish
 /// on its own; once nothing is, the button is `Get Started` and the list behind
 /// this sheet is already filled.
-final class WelcomePreparingController: UIViewController {
+final class WelcomePreparingController: WelcomePageViewController {
     private let onFinish: () -> Void
     private let environment: AppEnvironment
     private var observers = Set<AnyCancellable>()
@@ -55,18 +55,18 @@ final class WelcomePreparingController: UIViewController {
 
     private lazy var helperRow = WelcomeStageRow(
         symbol: "gearshape.2",
-        title: String(localized: "Helper"),
+        title: String(localized: "Helper")
     )
     private lazy var reportsRow = WelcomeStageRow(
         symbol: "list.bullet.rectangle",
-        title: String(localized: "Reading Reports"),
+        title: String(localized: "Reading Reports")
     )
     private lazy var symbolsRow = WelcomeStageRow(
         symbol: "cpu",
         title: String(localized: "System Symbols"),
         // The running detail is an image name, whose tail is the telling half.
         truncation: .byTruncatingMiddle,
-        control: symbolsSwitch,
+        control: symbolsSwitch
     )
 
     private let bar = UIProgressView(progressViewStyle: .default)
@@ -78,41 +78,26 @@ final class WelcomePreparingController: UIViewController {
     /// What the button says once nothing is running: `Get Started` when this
     /// is the last page, `Continue` when one follows.
     private let finishTitle: String
-    private lazy var actionBar = WelcomeActionBar(title: finishTitle) { [weak self] in
-        self?.onFinish()
-    }
 
     init(environment: AppEnvironment = .shared, finishTitle: String, onFinish: @escaping () -> Void) {
         self.environment = environment
         self.finishTitle = finishTitle
         self.onFinish = onFinish
-        super.init(nibName: nil, bundle: nil)
-        // As on the first page, and for the same reason: the bar is empty on
-        // both, so nothing above the content moves when this page arrives.
-        navigationItem.largeTitleDisplayMode = .never
         // Back from a pass that is already running leads nowhere: this page
         // owns the rest of the welcome.
-        navigationItem.hidesBackButton = true
+        super.init(primaryActionTitle: finishTitle, hidesBackButton: true)
     }
 
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) is unavailable")
+    override func didTapPrimaryAction() {
+        onFinish()
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = WelcomeStyle.background
-        view.tintColor = WelcomeStyle.accent
         setupLayout()
         observe()
         start()
         render()
-    }
-
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        navigationController?.view.tintColor = WelcomeStyle.accent
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
@@ -123,32 +108,13 @@ final class WelcomePreparingController: UIViewController {
         percentWidth?.update(offset: Self.percentSlotWidth)
     }
 
-    /// Return on a keyboard is the button, which is what a Mac expects of a
-    /// sheet with one of them.
-    override var keyCommands: [UIKeyCommand]? {
-        [UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(activatePrimaryButton))]
-    }
-
-    @objc private func activatePrimaryButton() {
-        actionBar.activate()
-    }
-
     // MARK: Layout
 
     private func setupLayout() {
-        let heading = UILabel().then {
-            $0.text = String(localized: "Getting Ready")
-            $0.font = WelcomeStyle.titleFont
-            $0.textColor = WelcomeStyle.titleColor
-            $0.numberOfLines = 1
-        }
-        let intro = UILabel().then {
-            $0.text = String(localized: "Xrash is reading the reports the system has already written.")
-            $0.font = WelcomeStyle.subtitleFont
-            $0.adjustsFontForContentSizeCategory = true
-            $0.textColor = WelcomeStyle.detailColor
-            $0.numberOfLines = 0
-        }
+        addHeader(
+            title: String(localized: "Getting Ready"),
+            intro: String(localized: "Xrash is reading the reports the system has already written.")
+        )
         let rows = UIStackView(arrangedSubviews: [helperRow, reportsRow, symbolsRow]).then {
             $0.axis = .vertical
             // The first page's row spacing.
@@ -162,13 +128,8 @@ final class WelcomePreparingController: UIViewController {
             $0.textColor = WelcomeStyle.detailColor
             $0.numberOfLines = 0
         }
-        // The first page's stack, at its spacing and its margins.
-        let stack = UIStackView(arrangedSubviews: [heading, intro, rows, footnote]).then {
-            $0.axis = .vertical
-            $0.spacing = 18
-            $0.alignment = .fill
-            $0.setCustomSpacing(8, after: heading)
-        }
+        stackView.addArrangedSubview(rows)
+        stackView.addArrangedSubview(footnote)
 
         bar.do {
             $0.progressTintColor = WelcomeStyle.accent
@@ -206,41 +167,12 @@ final class WelcomePreparingController: UIViewController {
             $0.alignment = .fill
         }
 
-        let scrollView = UIScrollView().then { $0.alwaysBounceVertical = true }
-        scrollView.hideTopEdgeEffect()
-        let contentView = UIView()
-        view.addSubview(scrollView)
-        scrollView.addSubview(contentView)
-        contentView.addSubview(stack)
-        view.addSubview(gauge)
-        view.addSubview(actionBar)
-
-        // The first page's scroll view, to the point of the inset behaviour:
-        // both pages start at the top of the sheet under an empty bar.
-        scrollView.contentInsetAdjustmentBehavior = .never
-        scrollView.snp.makeConstraints { x in
-            x.top.equalToSuperview()
-            x.leading.trailing.equalTo(view.safeAreaLayoutGuide)
-            x.bottom.equalTo(gauge.snp.top).offset(-16)
-        }
-        contentView.snp.makeConstraints { x in
-            x.edges.equalToSuperview()
-            x.width.equalTo(scrollView.snp.width)
-        }
-        stack.snp.makeConstraints { x in
-            x.top.equalToSuperview().inset(WelcomeStyle.headingTopMargin)
-            x.bottom.equalToSuperview().inset(28)
-            x.leading.trailing.equalToSuperview().inset(WelcomeStyle.horizontalMargin)
-        }
-        percentLabel.snp.makeConstraints { x in
-            percentWidth = x.width.equalTo(Self.percentSlotWidth).constraint
-        }
-        gauge.snp.makeConstraints { x in
+        installPageLayout(accessory: gauge, accessorySpacing: 16) { x in
             x.leading.trailing.equalTo(view.safeAreaLayoutGuide).inset(WelcomeStyle.horizontalMargin)
             x.bottom.equalTo(actionBar.snp.top).offset(-16)
         }
-        actionBar.snp.makeConstraints { x in
-            x.leading.trailing.bottom.equalToSuperview()
+        percentLabel.snp.makeConstraints { x in
+            percentWidth = x.width.equalTo(Self.percentSlotWidth).constraint
         }
     }
 
@@ -340,7 +272,7 @@ final class WelcomePreparingController: UIViewController {
                     openImage: { try await backend.openImage(at: $0) },
                     progress: { fraction, image in
                         Task { @MainActor in onProgress(fraction, image) }
-                    },
+                    }
                 )
                 self?.symbolsSet = set
                 self?.symbolsState = .done

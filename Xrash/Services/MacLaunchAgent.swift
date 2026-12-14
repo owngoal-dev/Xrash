@@ -1,4 +1,3 @@
-import Combine
 import CryptoKit
 import Foundation
 import XrashClient
@@ -19,52 +18,18 @@ import XrashProtocol
 ///
 /// Nothing gates on this. A Mac's reports are readable by the logged-in user
 /// already, so a helper that never registers costs nothing but the system
-/// directory of a second account; the status is shown in Settings and that is
-/// all it is for. `ReportBackend` still decides privileged-or-not by the
-/// handshake, the same way it does everywhere else.
+/// directory of a second account. `ReportBackend` still decides
+/// privileged-or-not by the handshake, the same way it does everywhere else.
 ///
-/// The type exists on every platform so call sites need no `#if`. Off Catalyst
-/// it reports `.notApplicable`, which reads as "nothing to gate on".
+/// The type exists on every platform so call sites need no `#if`.
 @MainActor
 final class MacLaunchAgent {
     static let shared = MacLaunchAgent()
 
-    enum Status: Equatable {
-        /// iOS and iPadOS: the package installed the daemon, there is nothing
-        /// to register.
-        case notApplicable
-        /// macOS 12, where `SMAppService` does not exist.
-        case unsupported
-        /// Launched from the download, or Gatekeeper-translocated. Registering
-        /// now would bind Login Items to a path that is gone by the next
-        /// launch, so it waits until the app lives somewhere permanent.
-        case needsRelocation
-        /// Nothing is registered: a first launch that has not got there yet,
-        /// or the helper turned off in Login Items.
-        case notRegistered
-        /// Registered, but a person still has to allow it in Login Items.
-        case needsApproval
-        /// The helper in the bundle is not the one Login Items holds — an
-        /// update replaced it — and the registration is being redone.
-        case rebinding
-        case enabled
-        case failed(String)
-    }
-
-    nonisolated let status: CurrentValueSubject<Status, Never>
-
-    /// The rebind in flight, if any. While it runs, `refresh()` must not
-    /// overwrite the status with what `SMAppService` says — a stale item reads
-    /// `.enabled` — and a second `activate()` must not start another.
+    /// The rebind in flight, if any, so a second `activate()` does not start another.
     private var rebindTask: Task<Void, Never>?
 
-    private init() {
-        #if targetEnvironment(macCatalyst)
-            status = CurrentValueSubject(.unsupported)
-        #else
-            status = CurrentValueSubject(.notApplicable)
-        #endif
-    }
+    private init() {}
 
     #if targetEnvironment(macCatalyst)
 
@@ -75,44 +40,14 @@ final class MacLaunchAgent {
         func activate() {
             guard #available(macCatalyst 16.0, *) else { return }
             guard rebindTask == nil else { return }
-            guard Self.isInApplications else {
-                status.send(.needsRelocation)
-                return
-            }
+            guard Self.isInApplications else { return }
             let service = SMAppService.agent(plistName: XrashService.macAgentPlistName)
             let digest = Self.helperDigest
             if service.status != .notRegistered, digest != Self.registeredHelperDigest {
-                status.send(.rebinding)
                 rebindTask = Task { await rebind(service, helperDigest: digest) }
                 return
             }
             register(service, helperDigest: digest)
-        }
-
-        /// Re-reads the agent's state. Observes only — it never registers, so
-        /// it is safe to call when a scene becomes active, where a change made
-        /// in System Settings while the app was away gets noticed, without
-        /// undoing a person's decision to turn the helper off.
-        func refresh() {
-            guard #available(macCatalyst 16.0, *) else {
-                status.send(.unsupported)
-                return
-            }
-            guard rebindTask == nil else { return }
-            guard Self.isInApplications else {
-                status.send(.needsRelocation)
-                return
-            }
-            switch SMAppService.agent(plistName: XrashService.macAgentPlistName).status {
-            case .enabled: status.send(.enabled)
-            case .requiresApproval: status.send(.needsApproval)
-            // Apple's `.notFound` is broader than a missing file: after a
-            // `launchctl bootout` of an SMAppService job there is no item and
-            // this is what comes back although the plist is still in the
-            // bundle. Treat it as unregistered so `activate()` runs.
-            case .notRegistered, .notFound: status.send(.notRegistered)
-            @unknown default: status.send(.needsApproval)
-            }
         }
 
         // MARK: Registering
@@ -126,19 +61,17 @@ final class MacLaunchAgent {
                 try service.register()
             } catch {
                 // A registration refused because approval is pending is not an
-                // error worth showing; the status below tells the truth.
+                // error worth logging.
                 if service.status != .requiresApproval, service.status != .enabled {
                     NSLog("xrash: launch agent register: %@", error.localizedDescription)
-                    status.send(.failed(Self.registrationFailure))
                     return
                 }
             }
             Self.registeredHelperDigest = helperDigest
-            status.send(service.status == .enabled ? .enabled : .needsApproval)
         }
 
         /// How many unregister → register → answer rounds a rebind gets before
-        /// it reports failure. The second round is the one that binds the fresh
+        /// giving up. The second round is the one that binds the fresh
         /// item launchd's repair made after the first.
         private static let rebindRounds = 3
 
@@ -195,16 +128,13 @@ final class MacLaunchAgent {
                     // Nothing can answer until a person allows it, and the item
                     // is this helper's, so the record is right.
                     Self.registeredHelperDigest = digest
-                    status.send(.needsApproval)
                     return
                 }
                 if await Self.helperAnswers() {
                     Self.registeredHelperDigest = digest
-                    status.send(.enabled)
                     return
                 }
             }
-            status.send(.failed(Self.registrationFailure))
         }
 
         /// Waits for BTM to stop reporting the item, up to five seconds.
@@ -247,12 +177,6 @@ final class MacLaunchAgent {
             return answered
         }
 
-        private static var registrationFailure: String {
-            String(
-                localized: "Unable to turn on the Xrash helper. Open Login Items in System Settings to allow it.",
-            )
-        }
-
         // MARK: Where the bundle is, and what is in it
 
         /// SHA-256 of the helper in this bundle, or nil when there is none.
@@ -279,11 +203,6 @@ final class MacLaunchAgent {
         /// download that path is either inside Gatekeeper's read-only
         /// translocation mount or a folder someone will empty, and either way
         /// the entry dangles by the second launch.
-        ///
-        // ponytail: iGhostVT offers to move itself to Applications from here.
-        // Xrash does not need to — its helper is optional — so Settings says
-        // where the app has to live and leaves the move to Finder. Port
-        // `moveToApplications()` if that ever stops being enough.
         private static var isInApplications: Bool {
             let path = Bundle.main.bundleURL.resolvingSymlinksInPath().path
             if path.hasPrefix("/Applications/") {
@@ -305,7 +224,6 @@ final class MacLaunchAgent {
     #else
 
         func activate() {}
-        func refresh() {}
 
     #endif
 }

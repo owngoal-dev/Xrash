@@ -2,6 +2,7 @@ import Combine
 import Foundation
 import Then
 import UIKit
+import XrashBlame
 import XrashReport
 
 extension String {
@@ -46,6 +47,16 @@ enum ReportFormat {
         case .resource: String(localized: "Resource Limit")
         case .analytics: String(localized: "Analytics")
         case .other: String(localized: "Log")
+        }
+    }
+
+    static func reasonLabel(for reason: Suspect.Reason) -> String {
+        switch reason {
+        case .onFaultingStack: String(localized: "On the crashed thread’s stack")
+        case .inExceptionBacktrace: String(localized: "In the exception backtrace")
+        case .injectedTweak: String(localized: "Injected tweak")
+        case .thirdPartyImage: String(localized: "Third-party code")
+        case .recentlyInstalled: String(localized: "Installed recently")
         }
     }
 
@@ -175,5 +186,23 @@ enum ReportFormat {
 
     private static let byteFormatter = ByteCountFormatter().then {
         $0.countStyle = .file
+    }
+}
+
+extension ReportPreferences.DefaultView {
+    var title: String {
+        switch self {
+        case .summary: String(localized: "Summary")
+        case .details: String(localized: "Details")
+        case .raw: String(localized: "Raw")
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .summary: "list.bullet.rectangle"
+        case .details: "doc.plaintext"
+        case .raw: "curlybraces"
+        }
     }
 }

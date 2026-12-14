@@ -108,32 +108,43 @@ public struct MachOImage: Sendable {
     /// page hashes, and there is no reason to pull megabytes of those in to
     /// find a two-kilobyte plist.
     public func entitlements(of slice: Slice, maximumByteCount: Int64 = 128 * 1024) throws -> Data? {
-        guard let signature = slice.signature, signature.byteCount >= 12 else { return nil }
+        guard let blob = try signatureBlob(magic: Self.entitlementsMagic, in: slice) else { return nil }
+        let payloadLength = blob.byteCount - 8
+        guard payloadLength > 0 else {
+            throw FormatFailure.damaged("its entitlements are truncated")
+        }
+        guard payloadLength <= maximumByteCount else {
+            throw FormatFailure.tooLarge(byteCount: payloadLength, limit: maximumByteCount)
+        }
+        return try reader.read(at: blob.offset + 8, count: Int(payloadLength))
+    }
 
-        let index = try reader.readUpTo(at: signature.offset, count: min(Int(signature.byteCount), 12 + 64 * 8))
-        let superBlobMagic: UInt32 = try index.bigEndian(at: 0)
-        guard superBlobMagic == Self.embeddedSignatureMagic else { return nil }
-        let count: UInt32 = try index.bigEndian(at: 8)
+    /// Finds the first blob with `magic` inside `slice`'s `CS_SuperBlob`
+    /// without reading page hashes into memory.
+    func signatureBlob(magic: UInt32, in slice: Slice) throws -> SignatureLocation? {
+        guard let signature = slice.signature, signature.byteCount >= 12 else { return nil }
+        let head = try reader.read(at: signature.offset, count: 12)
+        guard try head.bigEndian(at: 0) as UInt32 == Self.embeddedSignatureMagic else { return nil }
+        let totalLength = try Int64(head.bigEndian(at: 4) as UInt32)
+        let count = try Int(head.bigEndian(at: 8) as UInt32)
         // A superblob holds a handful of blobs; a count in the thousands is a
         // corrupt length being used to make us read the whole file.
-        guard count <= 64 else { throw FormatFailure.damaged("its code signature could not be read") }
-
-        for position in 0 ..< Int(count) {
-            let blobOffset: UInt32 = try index.bigEndian(at: 12 + position * 8 + 4)
-            guard Int64(blobOffset) + 8 <= signature.byteCount else { continue }
-
-            let header = try reader.read(at: signature.offset + Int64(blobOffset), count: 8)
-            let blobMagic: UInt32 = try header.bigEndian(at: 0)
-            guard blobMagic == Self.entitlementsMagic else { continue }
-
-            let length: UInt32 = try header.bigEndian(at: 4)
-            guard length > 8, Int64(blobOffset) + Int64(length) <= signature.byteCount else {
-                throw FormatFailure.damaged("its entitlements are truncated")
+        guard totalLength <= signature.byteCount, count <= 64, Int64(12 + count * 8) <= totalLength else {
+            throw FormatFailure.damaged("its code signature is invalid")
+        }
+        let index = try reader.read(at: signature.offset + 12, count: count * 8)
+        for position in 0 ..< count {
+            let blobOffset = try Int64(index.bigEndian(at: position * 8 + 4) as UInt32)
+            guard blobOffset >= Int64(12 + count * 8), blobOffset <= totalLength - 8 else {
+                throw FormatFailure.damaged("its code signature is invalid")
             }
-            guard Int64(length) - 8 <= maximumByteCount else {
-                throw FormatFailure.tooLarge(byteCount: Int64(length) - 8, limit: maximumByteCount)
+            let header = try reader.read(at: signature.offset + blobOffset, count: 8)
+            guard try header.bigEndian(at: 0) as UInt32 == magic else { continue }
+            let blobLength = try Int64(header.bigEndian(at: 4) as UInt32)
+            guard blobLength >= 8, blobLength <= totalLength - blobOffset else {
+                throw FormatFailure.damaged("its code signature is truncated")
             }
-            return try reader.read(at: signature.offset + Int64(blobOffset) + 8, count: Int(length) - 8)
+            return SignatureLocation(offset: signature.offset + blobOffset, byteCount: blobLength)
         }
         return nil
     }
@@ -175,7 +186,7 @@ public struct MachOImage: Sendable {
             guard Int64(commands) <= remainingCommands else {
                 throw FormatFailure.tooLarge(
                     byteCount: maximumLoadCommandByteCount + 1,
-                    limit: maximumLoadCommandByteCount,
+                    limit: maximumLoadCommandByteCount
                 )
             }
             remainingCommands -= Int64(commands)
@@ -183,7 +194,45 @@ public struct MachOImage: Sendable {
         }
     }
 
-    private static func slice(_ reader: DescriptorReader, at offset: Int64, byteCount: Int64) throws -> Slice {
+    struct ParsedHeader {
+        var is64: Bool
+        var bigEndian: Bool
+        var header: Data
+        var commandCount: UInt32
+        var commands: Data
+
+        func headerWord(_ at: Int) throws -> UInt32 {
+            try header.integer(at: at, bigEndian: bigEndian)
+        }
+
+        func forEachCommand(
+            checkCancellation: Bool = false,
+            _ body: (_ command: UInt32, _ cursor: Int, _ size: Int) throws -> Void
+        ) throws {
+            var cursor = 0
+            let alignment = is64 ? 8 : 4
+            for _ in 0 ..< commandCount {
+                if checkCancellation {
+                    try Task.checkCancellation()
+                }
+                guard cursor + 8 <= commands.count else {
+                    throw FormatFailure.damaged("its load command list is truncated")
+                }
+                let command: UInt32 = try commands.integer(at: cursor, bigEndian: bigEndian)
+                let size = try Int(commands.integer(at: cursor + 4, bigEndian: bigEndian) as UInt32)
+                guard size >= 8, size % alignment == 0, size <= commands.count - cursor else {
+                    throw FormatFailure.damaged("part of its header is the wrong size")
+                }
+                try body(command, cursor, size)
+                cursor += size
+            }
+            guard cursor == commands.count else {
+                throw FormatFailure.damaged("its load commands do not match the header")
+            }
+        }
+    }
+
+    static func readHeader(_ reader: DescriptorReader, at offset: Int64, byteCount: Int64) throws -> ParsedHeader {
         guard offset >= 0, offset <= reader.byteCount, byteCount > 0, byteCount <= reader.byteCount - offset else {
             throw FormatFailure.damaged("one of its architectures is missing from the file")
         }
@@ -201,28 +250,9 @@ public struct MachOImage: Sendable {
         }
         let headerByteCount = is64 ? 32 : 28
         guard byteCount >= headerByteCount else { throw FormatFailure.damaged("its Mach-O header is truncated") }
-        func headerWord(_ at: Int) throws -> UInt32 {
-            try header.integer(at: at, bigEndian: bigEndian)
-        }
 
-        let cpuType = try Int32(bitPattern: headerWord(4))
-        let cpuSubtype = try Int32(bitPattern: headerWord(8))
-        var slice = try Slice(
-            architecture: architectureName(cpuType: cpuType, cpuSubtype: cpuSubtype),
-            fileType: FileType(rawValue: headerWord(12)),
-            isSixtyFourBit: is64,
-            isBigEndian: bigEndian,
-            offset: offset,
-            byteCount: byteCount,
-            uuid: nil,
-            linkedLibraries: [],
-            installName: nil,
-            isEncrypted: false,
-            isCodeSigned: false,
-        )
-
-        let commandCount = try headerWord(16)
-        let commandsByteCount = try headerWord(20)
+        let commandCount: UInt32 = try header.integer(at: 16, bigEndian: bigEndian)
+        let commandsByteCount: UInt32 = try header.integer(at: 20, bigEndian: bigEndian)
         guard Int64(commandsByteCount) <= min(byteCount - Int64(headerByteCount), maximumLoadCommandByteCount) else {
             throw FormatFailure.damaged("its header describes more data than the file holds")
         }
@@ -230,29 +260,47 @@ public struct MachOImage: Sendable {
             throw FormatFailure.damaged("its header is too large to read")
         }
 
-        let commands = try reader.read(at: offset + (is64 ? 32 : 28), count: Int(commandsByteCount))
+        let commands = try reader.read(at: offset + Int64(headerByteCount), count: Int(commandsByteCount))
+        return ParsedHeader(
+            is64: is64,
+            bigEndian: bigEndian,
+            header: header,
+            commandCount: commandCount,
+            commands: commands
+        )
+    }
+
+    private static func slice(_ reader: DescriptorReader, at offset: Int64, byteCount: Int64) throws -> Slice {
+        let parsed = try readHeader(reader, at: offset, byteCount: byteCount)
+        let cpuType = try Int32(bitPattern: parsed.headerWord(4))
+        let cpuSubtype = try Int32(bitPattern: parsed.headerWord(8))
+        var slice = try Slice(
+            architecture: architectureName(cpuType: cpuType, cpuSubtype: cpuSubtype),
+            fileType: FileType(rawValue: parsed.headerWord(12)),
+            isSixtyFourBit: parsed.is64,
+            isBigEndian: parsed.bigEndian,
+            offset: offset,
+            byteCount: byteCount,
+            uuid: nil,
+            linkedLibraries: [],
+            installName: nil,
+            isEncrypted: false,
+            isCodeSigned: false
+        )
+
+        let commands = parsed.commands
         func word(_ at: Int) throws -> UInt32 {
-            try commands.integer(at: at, bigEndian: bigEndian)
+            try commands.integer(at: at, bigEndian: parsed.bigEndian)
         }
 
-        var cursor = 0
-        for _ in 0 ..< commandCount {
-            guard cursor + 8 <= commands.count else {
-                throw FormatFailure.damaged("its load command list is truncated")
-            }
-            let command = try word(cursor)
-            let size = try Int(word(cursor + 4))
-            guard size >= 8, size % (is64 ? 8 : 4) == 0, size <= commands.count - cursor else {
-                throw FormatFailure.damaged("part of its header is the wrong size")
-            }
-
+        try parsed.forEachCommand { command, cursor, size in
             switch command {
             case LoadCommand.uuid:
                 guard size >= 24 else { break }
                 let bytes = commands.subdata(in: cursor + 8 ..< cursor + 24)
                 slice.uuid = UUID(uuid: (
                     bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-                    bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15],
+                    bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
                 ))
 
             case LoadCommand.loadDylib, LoadCommand.loadWeakDylib,
@@ -280,9 +328,7 @@ public struct MachOImage: Sendable {
             default:
                 break
             }
-            cursor += size
         }
-        guard cursor == commands.count else { throw FormatFailure.damaged("its load commands do not match the header") }
         return slice
     }
 
@@ -293,7 +339,7 @@ public struct MachOImage: Sendable {
         _ commands: Data,
         at cursor: Int,
         size: Int,
-        word: (Int) throws -> UInt32,
+        word: (Int) throws -> UInt32
     ) throws -> String? {
         guard size >= 24 else { return nil }
         let nameOffset = try Int(word(cursor + 8))
@@ -303,9 +349,9 @@ public struct MachOImage: Sendable {
 
     /// Load commands are a handful of kilobytes in anything sane; a header
     /// claiming more than this is trying to make us allocate.
-    static let maximumLoadCommandByteCount: Int64 = 16 * 1024 * 1024
+    private static let maximumLoadCommandByteCount: Int64 = 16 * 1024 * 1024
 
-    static let embeddedSignatureMagic: UInt32 = 0xFADE_0CC0
+    private static let embeddedSignatureMagic: UInt32 = 0xFADE_0CC0
     private static let entitlementsMagic: UInt32 = 0xFADE_7171
 
     private enum LoadCommand {

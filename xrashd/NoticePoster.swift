@@ -59,7 +59,7 @@ import XrashReport
             if notice.kind == .crash {
                 content.title = NSString.localizedUserNotificationString(
                     forKey: Self.crashedTitleKey,
-                    arguments: [name],
+                    arguments: [name]
                 )
                 content.body = detail?.line ?? ""
             } else {
@@ -67,7 +67,7 @@ import XrashReport
                 // unless the report had something more exact to say.
                 content.title = name
                 content.body = detail?.line
-                    ?? NSString.localizedUserNotificationString(forKey: Self.bodyKey(notice.kind), arguments: nil)
+                    ?? NSString.localizedUserNotificationString(forKey: notice.kind.englishLabel, arguments: nil)
             }
             // One stack per binary: a crash loop is one pile, not a wall.
             content.threadIdentifier = name
@@ -83,20 +83,6 @@ import XrashReport
 
         /// The key `CrashNotice.post` spells in the app, for the same reason.
         private static let crashedTitleKey = "%@ Crashed"
-
-        /// The keys of `ReportFormat.kindLabel` in the app, which is where the
-        /// compiler extracts them from. Keep the two spelled alike.
-        private static func bodyKey(_ kind: ReportKind) -> String {
-            switch kind {
-            case .crash: "Crash"
-            case .jetsam: "Out of Memory"
-            case .panic: "Kernel Panic"
-            case .hang: "Hang"
-            case .resource: "Resource Limit"
-            case .analytics: "Analytics"
-            case .other: "Log"
-            }
-        }
     }
 
 #endif

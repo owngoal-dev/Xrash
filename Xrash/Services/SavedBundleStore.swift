@@ -34,7 +34,7 @@ final class SavedBundleStore {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let contents = (try? FileManager.default.contentsOfDirectory(
             at: directory,
-            includingPropertiesForKeys: nil,
+            includingPropertiesForKeys: nil
         )) ?? []
         let found = contents
             .filter { $0.pathExtension == Self.archiveExtension }
@@ -51,24 +51,19 @@ final class SavedBundleStore {
     /// unpacking into a temporary directory that is thrown away again.
     @discardableResult
     func add(archiveAt url: URL) throws -> SavedBundle {
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer {
-            if accessing {
-                url.stopAccessingSecurityScopedResource()
+        try url.withSecurityScopedAccess {
+            let staging = temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: staging) }
+            let manifest = try BundleArchive.read(url, extractingInto: staging)
+
+            let destination = archiveURL(for: manifest.id)
+            if destination != url {
+                try? FileManager.default.removeItem(at: destination)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try FileManager.default.copyItem(at: url, to: destination)
             }
+            return try adopt(manifest, at: destination)
         }
-
-        let staging = temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: staging) }
-        let manifest = try BundleArchive.read(url, extractingInto: staging)
-
-        let destination = archiveURL(for: manifest.id)
-        if destination != url {
-            try? FileManager.default.removeItem(at: destination)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try FileManager.default.copyItem(at: url, to: destination)
-        }
-        return try adopt(manifest, at: destination)
     }
 
     /// Registers an archive this app just wrote, whose manifest is already in

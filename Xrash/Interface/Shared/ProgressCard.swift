@@ -20,11 +20,11 @@ enum ProgressCard {
         from presenter: UIViewController,
         title: String,
         operation: @escaping @MainActor (
-            _ report: @escaping @MainActor (_ fraction: Double?, _ detail: String) -> Void,
-        ) async throws -> T,
+            _ report: @escaping @MainActor (_ fraction: Double?, _ detail: String) -> Void
+        ) async throws -> T
     ) async throws -> T {
         let state = CurrentValueSubject<ProgressCoverViewController.Source.Snapshot?, Never>(
-            .init(title: title, detail: "", fraction: nil, isCancellable: true),
+            .init(title: title, detail: "", fraction: nil, isCancellable: true)
         )
         let work = Task { @MainActor in
             try await operation { fraction, detail in
@@ -40,10 +40,10 @@ enum ProgressCard {
             .init(
                 snapshot: { state.value },
                 changes: state.map { _ in }.eraseToAnyPublisher(),
-                cancel: { work.cancel() },
+                cancel: { work.cancel() }
             ),
             from: presenter,
-            dismissed: { settlement.settle() },
+            dismissed: { settlement.settle() }
         )
 
         let result = await withTaskCancellationHandler {
@@ -61,6 +61,26 @@ enum ProgressCard {
             throw CancellationError()
         }
         return try result.get()
+    }
+
+    /// Runs `operation` under the progress card, silencing cancellation and
+    /// presenting `failureTitle` on any other error.
+    static func run<T: Sendable>(
+        from presenter: UIViewController,
+        title: String,
+        failureTitle: String.LocalizationValue,
+        operation: @escaping @MainActor (
+            _ report: @escaping @MainActor (_ fraction: Double?, _ detail: String) -> Void
+        ) async throws -> T
+    ) async -> T? {
+        do {
+            return try await run(from: presenter, title: title, operation: operation)
+        } catch is CancellationError {
+            return nil
+        } catch {
+            presenter.presentFailure(failureTitle, error)
+            return nil
+        }
     }
 
     /// "The card is gone", answered once and to everyone who asks, whether or

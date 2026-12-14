@@ -58,6 +58,7 @@ DEB_VERIFIER        := $(ROOT_DIR)/Scripts/verify-deb.sh
 FLOOR_AUDIT         := $(ROOT_DIR)/Scripts/audit-ios-floor.sh
 SYMBOL_CHECK        := $(ROOT_DIR)/Scripts/check-symbol-availability.py
 ACCESSIBILITY_CHECK := $(ROOT_DIR)/Scripts/check-accessibility.py
+INVARIANT_CHECK     := $(ROOT_DIR)/Scripts/check-repo-invariants.py
 CONTROL_TEMPLATE    := $(ROOT_DIR)/Packaging/DEBIAN/control
 ENTITLEMENTS        := $(ROOT_DIR)/Packaging/Xrash.entitlements
 DAEMON_ENTITLEMENTS := $(ROOT_DIR)/Packaging/Xrashd.entitlements
@@ -145,7 +146,7 @@ check:
 	@"$(ROOT_DIR)/Scripts/check-gpu-entitlements.py" "$(ROOT_DIR)/Packaging/Xrash.entitlements"
 	@"$(ROOT_DIR)/Scripts/check-launchd-paths.py" "$(LAUNCH_DAEMON)" --substituted-by "$(ROOT_DIR)/Scripts/package-deb.sh"
 	@test -f "$(CONTROL_TEMPLATE)" || { echo "error: Debian control template is missing" >&2; exit 66; }
-	@for script in "$(DEB_PACKAGER)" "$(VERSION_APPLIER)" "$(DEB_VERIFIER)" "$(FLOOR_AUDIT)" "$(SYMBOL_CHECK)" "$(ACCESSIBILITY_CHECK)" "$(MAC_PACKAGER)" "$(MAC_DAEMON_LOADER)" "$(ROOT_DIR)/Scripts/sign-frameworks.sh" "$(ROOT_DIR)/Scripts/check-ui-libraries.sh" "$(ROOT_DIR)/Scripts/check-localization.sh"; do \
+	@for script in "$(DEB_PACKAGER)" "$(VERSION_APPLIER)" "$(DEB_VERIFIER)" "$(FLOOR_AUDIT)" "$(SYMBOL_CHECK)" "$(ACCESSIBILITY_CHECK)" "$(INVARIANT_CHECK)" "$(MAC_PACKAGER)" "$(MAC_DAEMON_LOADER)" "$(ROOT_DIR)/Scripts/sign-frameworks.sh" "$(ROOT_DIR)/Scripts/check-ui-libraries.sh" "$(ROOT_DIR)/Scripts/check-localization.sh"; do \
 		test -x "$$script" || { echo "error: $$script is not executable" >&2; exit 66; }; \
 	done
 	@for xcconfig in Version Base Development Release; do \
@@ -174,6 +175,7 @@ check:
 	@"$(ACCESSIBILITY_CHECK)" "$(ROOT_DIR)/Xrash" "$(KIT_PACKAGE)/Sources"
 	@"$(ROOT_DIR)/Scripts/check-ui-libraries.sh"
 	@"$(ROOT_DIR)/Scripts/check-localization.sh"
+	@"$(INVARIANT_CHECK)"
 	@plutil -lint "$(ENTITLEMENTS)" "$(DAEMON_ENTITLEMENTS)" "$(LAUNCH_DAEMON)"
 	@for key in KeepAlive RunAtLoad; do \
 		/usr/libexec/PlistBuddy -c "Print :$$key" "$(LAUNCH_DAEMON)" >/dev/null 2>&1 \
@@ -368,6 +370,8 @@ mac-zip-check:
 	@command -v ditto >/dev/null || { echo "error: ditto is required" >&2; exit 69; }
 	@test -x "$(MAC_PACKAGER)" || { echo "error: package-mac.sh is not executable" >&2; exit 66; }
 	@test -x "$(MAC_DAEMON_LOADER)" || { echo "error: mac-daemon.sh is not executable" >&2; exit 66; }
+	@test -x "$(INVARIANT_CHECK)" || { echo "error: check-repo-invariants.py is not executable" >&2; exit 66; }
+	@"$(INVARIANT_CHECK)" --mac-only
 	@plutil -lint "$(MAC_AGENT_PLIST)" "$(MAC_LAUNCH_AGENT)" "$(MAC_APP_ENTITLEMENTS)" "$(MAC_DAEMON_ENTITLEMENTS)"
 	@# BundleProgram is how the agent finds the helper inside the bundle, and
 	@# the label is what SMAppService and mac-daemon.sh both address.

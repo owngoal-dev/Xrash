@@ -12,7 +12,7 @@ import UserNotifications
 /// Ported from Irisin's `WelcomeController` (MIT, the same owner): its view
 /// hierarchy, metrics, transition and presentation, with Xrash's words, icons
 /// and accent.
-final class WelcomeController: UIViewController {
+final class WelcomeController: WelcomePageViewController {
     struct Feature {
         let symbol: String
         let title: String.LocalizationValue
@@ -63,74 +63,47 @@ final class WelcomeController: UIViewController {
             symbol: "doc.text.magnifyingglass",
             title: String.LocalizationValue("Read Reports"),
             detail: String.LocalizationValue(
-                "Crashes, hangs, kernel panics and out-of-memory reports, as the system wrote them.",
-            ),
+                "Crashes, hangs, kernel panics and out-of-memory reports, as the system wrote them."
+            )
         ),
         .init(
             symbol: "function",
             title: String.LocalizationValue("Name the Frames"),
             detail: String.LocalizationValue(
-                "System symbols and imported dSYMs turn a stack of addresses into function names.",
-            ),
+                "System symbols and imported dSYMs turn a stack of addresses into function names."
+            )
         ),
         .init(
             symbol: "shippingbox",
             title: String.LocalizationValue("Spot the Suspect"),
             detail: String.LocalizationValue(
-                "The packages whose code sits in a crashing stack are named beside it.",
-            ),
+                "The packages whose code sits in a crashing stack are named beside it."
+            )
         ),
         .init(
             symbol: "hand.raised",
             title: String.LocalizationValue("Nothing Injected"),
             detail: String.LocalizationValue(
-                "Xrash opens files and reads them. Nothing is hooked, patched or installed.",
-            ),
+                "Xrash opens files and reads them. Nothing is hooked, patched or installed."
+            )
         ),
     ]
-
-    private let contentInsets = UIEdgeInsets(
-        top: 28,
-        left: WelcomeStyle.horizontalMargin,
-        bottom: 28,
-        right: WelcomeStyle.horizontalMargin,
-    )
-    private let scrollView = UIScrollView().then { $0.alwaysBounceVertical = true }
-    private let contentView = UIView()
-    private let stackView = UIStackView().then {
-        $0.axis = .vertical
-        $0.spacing = 18
-        $0.alignment = .fill
-        $0.distribution = .fillProportionally
-    }
-
-    private lazy var actionBar = WelcomeActionBar(title: String(localized: "Next")) { [weak self] in
-        self?.showNextPage()
-    }
 
     private var featureRows: [UIView] = []
 
     init() {
-        super.init(nibName: nil, bundle: nil)
-        navigationItem.largeTitleDisplayMode = .never
+        super.init(primaryActionTitle: String(localized: "Next"))
     }
 
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) is unavailable")
+    override func didTapPrimaryAction() {
+        showNextPage()
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = WelcomeStyle.background
-        view.tintColor = WelcomeStyle.accent
-        setupLayout()
+        stackView.distribution = .fillProportionally
+        installPageLayout(topInset: 28)
         setupContent()
-    }
-
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        navigationController?.view.tintColor = WelcomeStyle.accent
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -144,47 +117,10 @@ final class WelcomeController: UIViewController {
                 delay: 0.1 * Double(index),
                 usingSpringWithDamping: 0.9,
                 initialSpringVelocity: 0.4,
-                options: [.curveEaseInOut],
+                options: [.curveEaseInOut]
             ) {
                 row.alpha = 1
             }
-        }
-    }
-
-    /// Return on a keyboard is the button, which is what a Mac expects of a
-    /// sheet with one of them.
-    override var keyCommands: [UIKeyCommand]? {
-        [UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(activatePrimaryButton))]
-    }
-
-    @objc private func activatePrimaryButton() {
-        actionBar.activate()
-    }
-
-    private func setupLayout() {
-        view.addSubview(scrollView)
-        scrollView.addSubview(contentView)
-        contentView.addSubview(stackView)
-        view.addSubview(actionBar)
-
-        // The navigation bar stays for the page after this one and is empty
-        // here: this page starts at the top of the sheet and scrolls under it.
-        scrollView.contentInsetAdjustmentBehavior = .never
-        scrollView.hideTopEdgeEffect()
-        scrollView.snp.makeConstraints { x in
-            x.top.equalToSuperview()
-            x.leading.trailing.equalTo(view.safeAreaLayoutGuide)
-            x.bottom.equalTo(actionBar.snp.top)
-        }
-        contentView.snp.makeConstraints { x in
-            x.edges.equalToSuperview()
-            x.width.equalTo(scrollView.snp.width)
-        }
-        stackView.snp.makeConstraints { x in
-            x.edges.equalToSuperview().inset(contentInsets)
-        }
-        actionBar.snp.makeConstraints { x in
-            x.leading.trailing.bottom.equalToSuperview()
         }
     }
 
@@ -221,7 +157,7 @@ final class WelcomeController: UIViewController {
         titleText.addAttribute(
             .foregroundColor,
             value: WelcomeStyle.accent,
-            range: (title as NSString).range(of: "Xrash"),
+            range: (title as NSString).range(of: "Xrash")
         )
         stackView.addArrangedSubview(UILabel().then {
             $0.numberOfLines = 0
@@ -271,7 +207,7 @@ final class WelcomeController: UIViewController {
             guard let self else { return }
             let asks = status == .notDetermined
             let page = WelcomePreparingController(
-                finishTitle: asks ? String(localized: "Continue") : String(localized: "Get Started"),
+                finishTitle: asks ? String(localized: "Continue") : String(localized: "Get Started")
             ) { [weak self] in
                 asks ? self?.showNotificationsPage() : self?.finish()
             }

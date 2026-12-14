@@ -33,7 +33,7 @@ final class ReportSummaryViewController: SelectionTableViewController {
         }
         tableView.register(
             CollapsibleSectionHeaderView.self,
-            forHeaderFooterViewReuseIdentifier: CollapsibleSectionHeaderView.reuseIdentifier,
+            forHeaderFooterViewReuseIdentifier: CollapsibleSectionHeaderView.reuseIdentifier
         )
         rebuild()
     }
@@ -46,7 +46,7 @@ final class ReportSummaryViewController: SelectionTableViewController {
     override func tableView(_ tableView: UITableView, viewForHeaderInSection index: Int) -> UIView? {
         guard let section = dataSource.sectionIdentifier(for: index), let title = section.title else { return nil }
         let header = tableView.dequeueReusableHeaderFooterView(
-            withIdentifier: CollapsibleSectionHeaderView.reuseIdentifier,
+            withIdentifier: CollapsibleSectionHeaderView.reuseIdentifier
         ) as? CollapsibleSectionHeaderView
         header?.configure(title: title, isCollapsed: collapsed.contains(section))
         header?.onToggle = { [weak self, weak header] in
@@ -78,14 +78,14 @@ final class ReportSummaryViewController: SelectionTableViewController {
             symbolName: "exclamationmark.triangle",
             title: String(localized: "Unable to Read This Report"),
             description: String(localized: "This file is not a report Xrash can read."),
-            actionTitle: nil,
+            actionTitle: nil
         ))
     }
 
     /// The icon, above the first section. Made once and reconfigured, so a
     /// symbolicated report does not blink it.
     private let iconHeader = ReportIconHeaderView(
-        frame: CGRect(x: 0, y: 0, width: 0, height: ReportIconHeaderView.height),
+        frame: CGRect(x: 0, y: 0, width: 0, height: ReportIconHeaderView.height)
     )
 
     private func rebuild(animated: Bool = false) {
@@ -117,7 +117,7 @@ final class ReportSummaryViewController: SelectionTableViewController {
         case .header:
             let cell = tableView.dequeueReusableCell(
                 withIdentifier: ReportHeaderCell.reuseIdentifier,
-                for: indexPath,
+                for: indexPath
             )
             if let summary {
                 (cell as? ReportHeaderCell)?.configure(with: content.report, summary: summary)
@@ -133,8 +133,8 @@ final class ReportSummaryViewController: SelectionTableViewController {
                     emphasis: FrameCell.emphasis(
                         of: frame,
                         in: crash,
-                        suspectPaths: Set(content.suspects.map(\.id)),
-                    ),
+                        suspectPaths: Set(content.suspects.map(\.id))
+                    )
                 )
                 (cell as? FrameCell)?.menuProvider = { [weak self] in self?.frameActions(frame, in: crash) ?? [] }
             }
@@ -146,13 +146,13 @@ final class ReportSummaryViewController: SelectionTableViewController {
                 (cell as? DetailCountCell)?.configure(
                     title: String(localized: "Binary Images"),
                     count: count,
-                    countDescription: String(inflecting: "^[\(count) image](inflect: true)"),
+                    countDescription: String(inflecting: "^[\(count) image](inflect: true)")
                 )
             } else {
                 (cell as? DetailCountCell)?.configure(
                     title: String(localized: "Similar Reports"),
                     count: content.similar.count,
-                    countDescription: String(localized: "\(content.similar.count) more of the same crash"),
+                    countDescription: String(localized: "\(content.similar.count) more of the same crash")
                 )
             }
             return cell
@@ -213,7 +213,7 @@ final class ReportSummaryViewController: SelectionTableViewController {
         case .date:
             configuration.text = String(localized: "Date")
             configuration.secondaryText = ReportFormat.fullDate(
-                report.header.timestamp ?? summary?.date ?? Date(),
+                report.header.timestamp ?? summary?.date ?? Date()
             )
         case .device:
             configuration.text = String(localized: "Device")
@@ -246,7 +246,7 @@ final class ReportSummaryViewController: SelectionTableViewController {
                     // button over the row already names.
                     $0.isAccessibilityElement = false
                 }
-                menu = { [weak self] in self?.suspectMenu(suspect) ?? [] }
+                menu = { [weak self] in self?.suspectActions(suspect).menuElements ?? [] }
             }
         case .showAllFrames:
             configuration.text = String(localized: "Show All Frames")
@@ -332,20 +332,10 @@ final class ReportSummaryViewController: SelectionTableViewController {
     }
 
     private func describe(_ suspect: Suspect) -> String {
-        let reasons = suspect.reasons.map(reasonLabel(_:)).joined(separator: " · ")
+        let reasons = suspect.reasons.map(ReportFormat.reasonLabel(for:)).joined(separator: " · ")
         guard let owner = suspect.owner else { return reasons }
         let package = [owner.name ?? owner.identifier, owner.version].compactMap(\.self).joined(separator: " ")
         return [package, reasons].filter { !$0.isEmpty }.joined(separator: "\n")
-    }
-
-    private func reasonLabel(_ reason: Suspect.Reason) -> String {
-        switch reason {
-        case .onFaultingStack: String(localized: "On the crashed thread’s stack")
-        case .inExceptionBacktrace: String(localized: "In the exception backtrace")
-        case .injectedTweak: String(localized: "Injected tweak")
-        case .thirdPartyImage: String(localized: "Third-party code")
-        case .recentlyInstalled: String(localized: "Installed recently")
-        }
     }
 
     // MARK: Selection
@@ -402,7 +392,7 @@ final class ReportSummaryViewController: SelectionTableViewController {
     override func tableView(
         _: UITableView,
         contextMenuConfigurationForRowAt indexPath: IndexPath,
-        point _: CGPoint,
+        point _: CGPoint
     ) -> UIContextMenuConfiguration? {
         guard let item = dataSource.itemIdentifier(for: indexPath), let content else { return nil }
         let elements: [UIMenuElement]
@@ -410,7 +400,7 @@ final class ReportSummaryViewController: SelectionTableViewController {
         case let .suspect(index):
             guard content.suspects.indices.contains(index) else { return nil }
             let suspect = content.suspects[index]
-            elements = suspectMenu(suspect)
+            elements = suspectActions(suspect).menuElements
         case .panicText:
             // A tap copies the panic string; the whole file is one screen away.
             elements = [
@@ -431,16 +421,10 @@ final class ReportSummaryViewController: SelectionTableViewController {
     /// menu cannot come to different answers. Copy Path is always
     /// there; the rest depend on what dpkg knows and which sibling apps are
     /// installed.
-    private struct SuspectAction {
-        let title: String
-        let symbol: String
-        let run: () -> Void
-    }
-
-    private func suspectActions(_ suspect: Suspect) -> [SuspectAction] {
-        var actions = [SuspectAction]()
+    private func suspectActions(_ suspect: Suspect) -> [RowMenuAction] {
+        var actions = [RowMenuAction]()
         if let owner = suspect.owner, owner.maintainerAddress != nil {
-            actions.append(SuspectAction(title: String(localized: "Mail Maintainer"), symbol: "envelope") {
+            actions.append(RowMenuAction(title: String(localized: "Mail Maintainer"), symbolName: "envelope") {
                 [weak self] in
                 guard let self, let report = content?.report,
                       let stem = (parent as? ReportDetailViewController)?.shareStem else { return }
@@ -448,27 +432,20 @@ final class ReportSummaryViewController: SelectionTableViewController {
             })
         }
         if let owner = suspect.owner, let irisin = SiblingApps.packageInIrisin(identifier: owner.identifier) {
-            actions.append(SuspectAction(title: String(localized: "Show Package in Irisin"), symbol: "shippingbox") {
+            actions.append(RowMenuAction(title: String(localized: "Show Package in Irisin"), symbolName: "shippingbox") {
                 SiblingApps.open(irisin)
             })
         }
         if let fila = SiblingApps.revealInFila(path: suspect.id) {
-            actions.append(SuspectAction(title: String(localized: "Reveal in Fila"), symbol: "folder") {
+            actions.append(RowMenuAction(title: String(localized: "Reveal in Fila"), symbolName: "folder") {
                 SiblingApps.open(fila)
             })
         }
-        actions.append(SuspectAction(title: String(localized: "Copy Path"), symbol: "doc.on.doc") {
+        actions.append(RowMenuAction(title: String(localized: "Copy Path"), symbolName: "doc.on.doc") {
             UIPasteboard.general.string = suspect.id
             Toast.show(String(localized: "Path Copied"))
         })
         return actions
-    }
-
-    /// The menu of them, for the tap and the long press alike.
-    private func suspectMenu(_ suspect: Suspect) -> [UIMenuElement] {
-        suspectActions(suspect).map { action in
-            UIAction(title: action.title, image: UIImage(systemName: action.symbol)) { _ in action.run() }
-        }
     }
 
     /// A child is inside the container's navigation stack, so pushing from
@@ -487,7 +464,7 @@ extension UIViewController {
         if let symbol = frame.symbol {
             actions.append(RowMenuAction(
                 title: String(localized: "Copy Symbol"),
-                symbolName: "doc.on.doc",
+                symbolName: "doc.on.doc"
             ) {
                 UIPasteboard.general.string = symbol
                 Toast.show(String(localized: "Copied"))
@@ -495,7 +472,7 @@ extension UIViewController {
         }
         actions.append(RowMenuAction(
             title: String(localized: "Copy Address"),
-            symbolName: "number",
+            symbolName: "number"
         ) {
             UIPasteboard.general.string = ReportFormat.address(frame.address)
             Toast.show(String(localized: "Copied"))
@@ -504,7 +481,7 @@ extension UIViewController {
             let image = crash.images[index]
             actions.append(RowMenuAction(
                 title: String(localized: "Show Image"),
-                symbolName: "shippingbox",
+                symbolName: "shippingbox"
             ) { [weak self] in
                 guard let self else { return }
                 let images = ImagesViewController(crash: crash, packages: AppEnvironment.shared.packages)

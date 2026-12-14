@@ -28,7 +28,7 @@ final class SystemStateViewController: SelectionTableViewController {
         navigationItem.largeTitleDisplayMode = .never
         tableView.tableHeaderView = UIView(frame: CGRect(x: 0, y: 0, width: 0, height: 16))
         tableView.sectionHeaderHeight = .leastNormalMagnitude
-        tableView.register(CollectedFileCell.self, forCellReuseIdentifier: CollectedFileCell.reuseIdentifier)
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "file")
     }
 
     // MARK: Rows
@@ -46,10 +46,15 @@ final class SystemStateViewController: SelectionTableViewController {
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: CollectedFileCell.reuseIdentifier, for: indexPath)
+        let cell = tableView.dequeueReusableCell(withIdentifier: "file", for: indexPath)
         let file = files[indexPath.row]
-        cell.textLabel?.text = file.name
-        cell.detailTextLabel?.text = ReportFormat.byteCount(file.byteCount)
+        var content = UIListContentConfiguration.valueCell()
+        content.text = file.name
+        content.textProperties.lineBreakMode = .byTruncatingMiddle
+        content.secondaryText = ReportFormat.byteCount(file.byteCount)
+        content.secondaryTextProperties.color = .secondaryLabel
+        cell.contentConfiguration = content
+        cell.accessoryType = .disclosureIndicator
         return cell
     }
 
@@ -63,19 +68,19 @@ final class SystemStateViewController: SelectionTableViewController {
         guard let text = try? String(contentsOf: file.url, encoding: .utf8) else {
             return controller.presentMessage(
                 "Unable to Open File",
-                message: "“\(file.name)” could not be opened. The file may be damaged.",
+                message: "“\(file.name)” could not be opened. The file may be damaged."
             )
         }
         controller.navigationController?.pushViewController(
             ReportTextViewController(title: file.name, text: text, language: .json),
-            animated: true,
+            animated: true
         )
     }
 
     override func tableView(
         _: UITableView,
         contextMenuConfigurationForRowAt indexPath: IndexPath,
-        point _: CGPoint,
+        point _: CGPoint
     ) -> UIContextMenuConfiguration? {
         let file = files[indexPath.row]
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
@@ -83,14 +88,14 @@ final class SystemStateViewController: SelectionTableViewController {
             if let fila = SiblingApps.viewInFila(path: file.url.path) {
                 actions.append(UIAction(
                     title: String(localized: "Open in Fila"),
-                    image: UIImage(systemName: "folder"),
+                    image: UIImage(systemName: "folder")
                 ) { _ in
                     SiblingApps.open(fila)
                 })
             }
             actions.append(UIAction(
                 title: String(localized: "Copy"),
-                image: UIImage(systemName: "doc.on.doc"),
+                image: UIImage(systemName: "doc.on.doc")
             ) { _ in
                 guard let text = try? String(contentsOf: file.url, encoding: .utf8) else { return }
                 UIPasteboard.general.string = text

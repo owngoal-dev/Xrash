@@ -210,7 +210,7 @@ final class ReportLibrary {
     func symbolicatedReport(
         for id: String,
         force: Bool = false,
-        progress: (@Sendable (SymbolicationProgress) -> Void)? = nil,
+        progress: (@Sendable (SymbolicationProgress) -> Void)? = nil
     ) async throws -> Report {
         if !force, let report = symbolicated[id] {
             return report
@@ -258,22 +258,18 @@ final class ReportLibrary {
 
     /// Copies a report from outside into the library and returns its id.
     func importReport(at url: URL) async throws -> String {
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer {
-            if accessing {
-                url.stopAccessingSecurityScopedResource()
+        try await url.withSecurityScopedAccess {
+            try FileManager.default.createDirectory(at: importedDirectory, withIntermediateDirectories: true)
+            var destination = importedDirectory.appendingPathComponent(url.lastPathComponent)
+            if FileManager.default.fileExists(atPath: destination.path) {
+                destination = importedDirectory.appendingPathComponent("\(UUID().uuidString)-\(url.lastPathComponent)")
             }
+            try FileManager.default.copyItem(at: url, to: destination)
+            let id = PathGuard.canonical(destination.path) ?? destination.path
+            deletedIDs.remove(id)
+            await refresh()
+            return id
         }
-        try FileManager.default.createDirectory(at: importedDirectory, withIntermediateDirectories: true)
-        var destination = importedDirectory.appendingPathComponent(url.lastPathComponent)
-        if FileManager.default.fileExists(atPath: destination.path) {
-            destination = importedDirectory.appendingPathComponent("\(UUID().uuidString)-\(url.lastPathComponent)")
-        }
-        try FileManager.default.copyItem(at: url, to: destination)
-        let id = PathGuard.canonical(destination.path) ?? destination.path
-        deletedIDs.remove(id)
-        await refresh()
-        return id
     }
 
     private func isImported(_ id: String) -> Bool {
