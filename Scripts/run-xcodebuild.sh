@@ -22,7 +22,11 @@ else
 fi
 
 error_pattern='(^|[[:space:]])error:|^\*\* (BUILD|TEST|ARCHIVE|CLEAN|ANALYZE) FAILED \*\*|^Testing failed:|^Failing tests:'
-error_lines="$(grep -En "$error_pattern" "$log" || true)"
+# SwiftPM logs a benign fallback when its optional repository cache races
+# (for example, missing commit-graph-chain.lock or tmp_graph_*); if the build
+# actually fails, xcode_status is still non-zero.
+benign_error_pattern='^[0-9]+:[[:space:]]*(warning:[[:space:]]*)?skipping cache due to an error:'
+error_lines="$(grep -En "$error_pattern" "$log" | grep -Ev "$benign_error_pattern" || true)"
 errors_in_log=0
 [[ -n "$error_lines" ]] && errors_in_log=1
 
