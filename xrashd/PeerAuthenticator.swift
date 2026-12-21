@@ -8,9 +8,10 @@ import XrashProtocol
 /// There are two policies and they never mix; a peer is judged by exactly one:
 ///
 /// - **On the device** this process is root under the bootstrap's launchd. A
-///   peer must carry the client entitlement, run as root or mobile, and *be*
-///   the installed, root-owned app binary under the install root derived from
-///   this process's own path.
+///   peer must carry the client entitlement, run as root or mobile, and either
+///   *be* the installed, root-owned app binary under the install root derived
+///   from this process's own path or an exact, root-owned whole-bundle mirror
+///   of it hosted under `/private/var/containers/Bundle/Application/<UUID>/Xrash.app`.
 /// - **On macOS** it is a per-user LaunchAgent and the client is a Mac Catalyst
 ///   app, which cannot carry the entitlement at all — an iOS-family binary
 ///   macOS refuses to launch when it holds one no profile granted. Same user
@@ -75,6 +76,8 @@ final class PeerAuthenticator {
             "com.apple.private.security.no-sandbox",
         ]
 
+        private let verifier = ContainerMirrorVerifier()
+
         init() {
             let suffix = XrashService.daemonPathSuffix
             if let daemonPath = processPath(pid: getpid()), daemonPath.hasSuffix(suffix) {
@@ -95,8 +98,11 @@ final class PeerAuthenticator {
                   token.val.1 == 0 || token.val.1 == Self.mobileUserID,
                   hasRequiredEntitlements(token: &token),
                   let installedClientPath,
-                  isRootOwnedExecutable(installedClientPath) else { return false }
-            return processPath(pid: pid) == installedClientPath
+                  let clientPath = processPath(pid: pid) else { return false }
+            return verifier.verify(
+                clientPath: clientPath,
+                installedExecutablePath: installedClientPath
+            )
         }
 
         private func hasRequiredEntitlements(token: inout audit_token_t) -> Bool {
@@ -106,15 +112,6 @@ final class PeerAuthenticator {
                 }
                 return xpc_get_type(value) == XrashXPC.typeBool && xpc_bool_get_value(value)
             }
-        }
-
-        private func isRootOwnedExecutable(_ path: String) -> Bool {
-            var metadata = stat()
-            guard stat(path, &metadata) == 0 else { return false }
-            return metadata.st_uid == 0
-                && metadata.st_mode & S_IFMT == S_IFREG
-                && metadata.st_mode & S_IXUSR != 0
-                && metadata.st_mode & (S_IWGRP | S_IWOTH) == 0
         }
 
     #endif

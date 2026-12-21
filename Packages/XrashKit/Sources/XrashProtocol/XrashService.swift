@@ -12,8 +12,16 @@ public enum XrashService {
     /// written down: the daemon derives it from its own `proc_pidpath`.
     public static let daemonPathSuffix = "/usr/libexec/xrashd"
 
+    /// The app bundle and executable names shared by in-place and
+    /// container-hosted installs.
+    public static let appBundleName = "Xrash.app"
+    public static let appExecutableName = "Xrash"
+
     /// Where the only admitted client sits inside the same install root.
     public static let appExecutablePathSuffix = "/Applications/Xrash.app/Xrash"
+
+    /// Where container-hosted app bundles live on iOS.
+    public static let containerApplicationsRoot = "/private/var/containers/Bundle/Application"
 
     /// The app a notification from the daemon belongs to. The daemon's
     /// entitlements name the same id, or `usernotificationsd` refuses it.
