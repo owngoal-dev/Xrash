@@ -400,6 +400,11 @@ def check_maintainer_hooks(root: Path, errors: list[str]) -> None:
             f"{control_rel}: Depends must include 'uikittools' "
             "(its dpkg triggers register and unregister Xrash.app)"
         )
+    if not any(re.match(r"^com\.icli\.icli\s*\(", dep) for dep in deps):
+        errors.append(
+            f"{control_rel}: Depends must include 'com.icli.icli' with a version "
+            "(the maintainer scripts load xrashd through it)"
+        )
 
 
 # ---------------------------------------------------------------------------
