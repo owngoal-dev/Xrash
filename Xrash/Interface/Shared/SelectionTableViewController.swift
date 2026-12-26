@@ -9,10 +9,14 @@ class SelectionTableViewController: UITableViewController {
         completion: (() -> Void)? = nil,
     ) {
         if clearsSelectionOnViewWillAppear, !isEditing, isViewLoaded,
-           tableView.indexPathForSelectedRow != nil
+           let selected = tableView.indexPathForSelectedRow
         {
-            let observer = SelectionDismissalView(owner: self, presentation: viewControllerToPresent)
-            viewControllerToPresent.view.addSubview(observer)
+            if viewControllerToPresent is UIAlertController {
+                tableView.deselectRow(at: selected, animated: true)
+            } else {
+                let observer = SelectionDismissalView(owner: self, presentation: viewControllerToPresent)
+                viewControllerToPresent.view.addSubview(observer)
+            }
         }
         super.present(viewControllerToPresent, animated: flag, completion: completion)
     }

@@ -1,4 +1,3 @@
-import AlertController
 import Combine
 import UIKit
 import UniformTypeIdentifiers
@@ -330,36 +329,36 @@ extension ReportListViewController {
                 message: String.LocalizationValue("There are no reports to delete."),
             )
         }
-        let alert = AlertViewController(
-            title: String.LocalizationValue("Delete All Reports from \(name)?"),
-            message: String.LocalizationValue(
-                "The report files are removed. This cannot be undone.",
-            ),
-        ) { [weak self] context in
-            context.addAction(title: String.LocalizationValue("Cancel")) { context.dispose() }
-            context.addAction(title: String.LocalizationValue("Delete All"), attribute: .accent) {
-                context.dispose { await self?.delete(ids) }
+        let alert = UIAlertController(
+            title: String(localized: "Delete All Reports from \(name)?"),
+            message: String(localized: "The report files are removed. This cannot be undone."),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Delete All"), style: .destructive) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                await self?.delete(ids)
             }
-        }
+        })
         present(alert, animated: true)
     }
 
     private func confirmDelete(_ ids: [String]) {
         guard !ids.isEmpty else { return }
-        let title: String.LocalizationValue = ids.count == 1
-            ? "Delete This Report?"
-            : "Delete \(ids.count) Reports?"
-        let alert = AlertViewController(
+        let title = ids.count == 1
+            ? String(localized: "Delete This Report?")
+            : String(localized: "Delete \(ids.count) Reports?")
+        let alert = UIAlertController(
             title: title,
-            message: String.LocalizationValue(
-                "The report files are removed. This cannot be undone.",
-            ),
-        ) { [weak self] context in
-            context.addAction(title: String.LocalizationValue("Cancel")) { context.dispose() }
-            context.addAction(title: String.LocalizationValue("Delete"), attribute: .accent) {
-                context.dispose { await self?.delete(ids) }
+            message: String(localized: "The report files are removed. This cannot be undone."),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Delete"), style: .destructive) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                await self?.delete(ids)
             }
-        }
+        })
         present(alert, animated: true)
     }
 

@@ -41,16 +41,20 @@ if grep -q '"extractionState"' "$catalogue"; then
     from the extractor; see rule 2. Do not add \"extractionState\" to silence this."
 fi
 
-# 2. No bare literal at a `String.LocalizationValue` parameter. These labels are
-# AlertController's localized parameters; a literal written straight at one is
-# converted implicitly and the extractor records nothing.
-labels='title|message|placeholder|cancelButtonText|doneButtonText'
-report_hits "A bare literal here is invisible to Xcode's string extractor.
-    Write String.LocalizationValue(\"...\") for an AlertController argument,
-    or String(localized: \"...\") for a plain String one." < <(
-    grep -rlE --include='*.swift' '^import AlertController' "$root/Xrash" 2>/dev/null |
-        xargs grep -nE "(^|[( ])($labels): \"[^\"]" 2>/dev/null |
-        sed "s|^$root/||" || true
+# 2. No bare literal at UIAlertController / UIAlertAction localized parameters.
+# Those parameters take plain String?, so a bare literal is never extracted or
+# translated.
+report_hits "A bare literal here is invisible to Xcode's string extractor and stays untranslated.
+    Wrap user-facing alert text in String(localized: \"...\")." < <(
+    perl -0777 -ne '
+        while (/\b(UIAlertController|UIAlertAction)(\((?:[^()]++|(?2))*\))/sg) {
+            my ($type, $args, $offset) = ($1, $2, $-[0]);
+            while ($args =~ /\b(title|message):\s*"[^"]/sg) {
+                my $line = 1 + (substr($_, 0, $offset + $-[0]) =~ tr/\n//);
+                print "$ARGV:$line: $type $&\n";
+            }
+        }
+    ' $(find "$root/Xrash" -name '*.swift') 2>/dev/null | sed "s|^$root/||" || true
 )
 
 # 3. One spelling for localized text, and keys are English sentences.

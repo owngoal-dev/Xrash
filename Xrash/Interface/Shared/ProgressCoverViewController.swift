@@ -1,12 +1,11 @@
-import AlertController
 import Combine
 import SnapKit
 import Then
 import UIKit
 
-/// The one progress card, hosted by `AlertViewController`: a title, the line
-/// that says what is happening now, a bar and Cancel. It stays until the work
-/// ends and is gone before whoever ran the work says how it went.
+/// The one progress card: a title, the line that says what is happening now,
+/// a bar and Cancel. It stays until the work ends and is gone before whoever
+/// ran the work says how it went.
 ///
 /// Ported from Fila's `OperationCoverViewController`
 /// (`Fila/Interface/Transfers/OperationCoverViewController.swift`) with its
@@ -33,6 +32,7 @@ final class ProgressCoverViewController: UIViewController {
 
     /// Work that ends inside this delay never puts a card on the screen at all.
     private static let revealDelay: TimeInterval = 0.35
+    private static var accentColor: UIColor { UIColor(named: "AccentColor") ?? .systemRed }
 
     private let source: Source
     private var observation: AnyCancellable?
@@ -61,12 +61,11 @@ final class ProgressCoverViewController: UIViewController {
                   presenter.presentedViewController == nil, !presenter.isBeingDismissed,
                   source.snapshot() != nil
             else { return dismissed() }
-            let content = ProgressCoverViewController(source: source)
-            content.onDismiss = dismissed
-            let alert = AlertViewController(contentViewController: content)
-            presenter.present(alert, animated: true) { content.update() }
-            if alert.presentingViewController == nil {
-                content.onDismiss = nil
+            let cover = ProgressCoverViewController(source: source)
+            cover.onDismiss = dismissed
+            presenter.present(cover, animated: true) { cover.update() }
+            if cover.presentingViewController == nil {
+                cover.onDismiss = nil
                 dismissed()
             }
         }
@@ -75,6 +74,8 @@ final class ProgressCoverViewController: UIViewController {
     private init(source: Source) {
         self.source = source
         super.init(nibName: nil, bundle: nil)
+        modalPresentationStyle = .overFullScreen
+        modalTransitionStyle = .crossDissolve
     }
 
     @available(*, unavailable)
@@ -108,11 +109,29 @@ final class ProgressCoverViewController: UIViewController {
     }
 
     private func build() {
+        view.backgroundColor = UIColor.black.withAlphaComponent(0.35)
+        view.accessibilityViewIsModal = true
+
         // Fila's card: a half-strength fill over a material, so the rows
         // underneath are hinted at rather than read through.
-        view.backgroundColor = AlertControllerConfiguration.backgroundColor.withAlphaComponent(0.5)
+        let card = UIView().then {
+            $0.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.5)
+            $0.layer.cornerRadius = 20
+            $0.layer.cornerCurve = .continuous
+            $0.clipsToBounds = true
+        }
+        view.addSubview(card)
+        card.snp.makeConstraints {
+            $0.center.equalTo(view.safeAreaLayoutGuide)
+            $0.leading.greaterThanOrEqualTo(view.safeAreaLayoutGuide).inset(24)
+            $0.trailing.lessThanOrEqualTo(view.safeAreaLayoutGuide).inset(24)
+            $0.top.greaterThanOrEqualTo(view.safeAreaLayoutGuide).inset(24)
+            $0.bottom.lessThanOrEqualTo(view.safeAreaLayoutGuide).inset(24)
+            $0.width.equalTo(300).priority(.high)
+        }
+
         let material = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
-        view.addSubview(material)
+        card.addSubview(material)
         material.snp.makeConstraints { $0.edges.equalToSuperview() }
 
         titleLabel.do {
@@ -131,7 +150,7 @@ final class ProgressCoverViewController: UIViewController {
             $0.lineBreakMode = .byTruncatingMiddle
         }
         spinner.hidesWhenStopped = true
-        bar.progressTintColor = AlertControllerConfiguration.accentColor
+        bar.progressTintColor = Self.accentColor
         // A bar reads out its percentage but has nothing to call itself.
         bar.accessibilityLabel = String(localized: "Overall progress")
         let gauge = UIView()
@@ -143,8 +162,7 @@ final class ProgressCoverViewController: UIViewController {
 
         configureCancelButton()
 
-        // The avatar every other alert card carries, at the library's size.
-        let artwork = UIImageView(image: AlertControllerConfiguration.alertImage).then {
+        let artwork = UIImageView(image: UIImage(named: "AppIconMark")).then {
             $0.contentMode = .scaleAspectFill
             $0.layer.cornerRadius = 12
             $0.layer.cornerCurve = .continuous
@@ -167,26 +185,24 @@ final class ProgressCoverViewController: UIViewController {
         // The card keeps its compact shape at ordinary text sizes and scrolls
         // when accessibility text outgrows it.
         let scroll = UIScrollView()
-        view.addSubview(scroll)
+        card.addSubview(scroll)
         scroll.snp.makeConstraints { $0.edges.equalToSuperview() }
         scroll.addSubview(stack)
         stack.snp.makeConstraints {
             $0.edges.equalTo(scroll.contentLayoutGuide).inset(16)
             $0.width.equalTo(scroll.frameLayoutGuide).offset(-32)
         }
-        view.snp.makeConstraints { $0.height.equalTo(stack).offset(32).priority(.high) }
+        card.snp.makeConstraints { $0.height.equalTo(stack).offset(32).priority(.high) }
         for child in stack.arrangedSubviews {
             child.snp.makeConstraints { $0.width.equalTo(stack) }
         }
     }
 
-    /// The alert library fills a card's only action, so the card's only button
-    /// is filled. The library owns the card's width, radius and presentation.
     private func configureCancelButton() {
         var configuration = UIButton.Configuration.plain()
         configuration.title = String(localized: "Cancel")
-        configuration.baseForegroundColor = AlertControllerConfiguration.accentForegroundColor
-        configuration.background.backgroundColor = AlertControllerConfiguration.accentColor
+        configuration.baseForegroundColor = .white
+        configuration.background.backgroundColor = Self.accentColor
         configuration.background.cornerRadius = 12
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
@@ -220,7 +236,7 @@ final class ProgressCoverViewController: UIViewController {
         guard !isClosing else { return }
         guard let snapshot = source.snapshot() else {
             // The first change can arrive while the card is still presenting.
-            if parent?.presentingViewController != nil, parent?.isBeingPresented == false {
+            if presentingViewController != nil, !isBeingPresented {
                 close()
             }
             return
@@ -239,10 +255,10 @@ final class ProgressCoverViewController: UIViewController {
     }
 
     private func close() {
-        guard !isClosing, let alert = parent else { return }
+        guard !isClosing, presentingViewController != nil else { return }
         isClosing = true
         observation = nil
         cancelButton.isEnabled = false
-        alert.dismiss(animated: true)
+        dismiss(animated: true)
     }
 }

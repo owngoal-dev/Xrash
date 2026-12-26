@@ -1,4 +1,3 @@
-import AlertController
 import UIKit
 import XrashReport
 
@@ -141,27 +140,25 @@ extension ReportDetailViewController {
     }
 
     private func confirmDelete(_ reportID: String) {
-        let alert = AlertViewController(
-            title: String.LocalizationValue("Delete This Report?"),
-            message: String.LocalizationValue(
-                "The report file is removed. This cannot be undone."
-            )
-        ) { [weak self] context in
-            context.addAction(title: String.LocalizationValue("Cancel")) { context.dispose() }
-            context.addAction(title: String.LocalizationValue("Delete"), attribute: .accent) {
-                context.dispose {
-                    await AppEnvironment.shared.library.delete([reportID])
-                    guard let self else { return }
-                    if let reports = self.splitViewController as? ReportsSplitViewController,
-                       !reports.isCollapsed
-                    {
-                        reports.showPlaceholder()
-                    } else {
-                        self.navigationController?.popViewController(animated: true)
-                    }
+        let alert = UIAlertController(
+            title: String(localized: "Delete This Report?"),
+            message: String(localized: "The report file is removed. This cannot be undone."),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Delete"), style: .destructive) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                await AppEnvironment.shared.library.delete([reportID])
+                guard let self else { return }
+                if let reports = self.splitViewController as? ReportsSplitViewController,
+                   !reports.isCollapsed
+                {
+                    reports.showPlaceholder()
+                } else {
+                    self.navigationController?.popViewController(animated: true)
                 }
             }
-        }
+        })
         present(alert, animated: true)
     }
 }

@@ -1,22 +1,21 @@
-import AlertController
 import Then
 import UIKit
 
 extension UIViewController {
-    /// One thing to say and one button. Alerts go through `AlertController`
-    /// everywhere in this app, so they all look alike.
+    /// One thing to say and one button.
     func presentMessage(_ title: String.LocalizationValue, message: String.LocalizationValue) {
-        let alert = AlertViewController(title: title, message: message) { context in
-            context.addAction(title: String.LocalizationValue("OK"), attribute: .accent) {
-                context.dispose()
-            }
-        }
-        present(alert, animated: true)
+        presentAlert(title: String(localized: title), message: String(localized: message))
     }
 
     /// A failure's own words, which are not a literal to be localised.
     func presentFailure(_ title: String.LocalizationValue, _ error: Error) {
-        presentMessage(title, message: String.LocalizationValue(error.localizedDescription))
+        presentAlert(title: String(localized: title), message: error.localizedDescription)
+    }
+
+    private func presentAlert(title: String, message: String) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
+        present(alert, animated: true)
     }
 
     /// Every sheet this app presents, sized here and nowhere else, so one
