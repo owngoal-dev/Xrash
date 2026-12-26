@@ -70,8 +70,7 @@ enum WelcomeStyle {
         .black
     }
 
-    /// The app's own red, spelled as the app delegate spells it for the alerts.
-    /// Stands in for the original's `.buttonNormal`.
+    /// The app's own red. Stands in for the original's `.buttonNormal`.
     static var accent: UIColor {
         UIColor(named: "AccentColor") ?? .systemRed
     }

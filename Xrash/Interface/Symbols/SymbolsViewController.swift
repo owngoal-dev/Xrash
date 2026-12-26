@@ -1,4 +1,3 @@
-import AlertController
 import Combine
 import UIKit
 import UniformTypeIdentifiers
@@ -351,15 +350,28 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
     // MARK: GitHub releases
 
     private func askForRepository() {
-        let alert = AlertInputViewController(
-            title: String.LocalizationValue("Import from GitHub Release"),
-            message: String.LocalizationValue(
-                "Enter the repository whose releases carry the debug symbols, as owner/repo."
+        let alert = UIAlertController(
+            title: String(localized: "Import from GitHub Release"),
+            message: String(
+                localized: "Enter the repository whose releases carry the debug symbols, as owner/repo."
             ),
-            placeholder: String.LocalizationValue("owner/repo"),
-            text: GitHubReleaseSymbols.recentRepositories.first?.slug ?? "",
-            doneButtonText: String.LocalizationValue("Continue")
-        ) { [weak self] text in
+            preferredStyle: .alert
+        )
+        alert.addTextField { field in
+            field.placeholder = String(localized: "owner/repo")
+            field.text = GitHubReleaseSymbols.recentRepositories.first?.slug ?? ""
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
+            field.keyboardType = .URL
+            field.returnKeyType = .done
+            field.clearButtonMode = .whileEditing
+        }
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        let continueAction = UIAlertAction(
+            title: String(localized: "Continue"),
+            style: .default
+        ) { [weak self, weak alert] _ in
+            let text = alert?.textFields?.first?.text ?? ""
             guard let repository = GitHubReleaseSymbols.repository(from: text) else {
                 self?.presentMessage(
                     "Invalid Repository",
@@ -371,6 +383,8 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
             }
             self?.showReleases(in: repository)
         }
+        alert.addAction(continueAction)
+        alert.preferredAction = continueAction
         present(alert, animated: true)
     }
 
@@ -462,18 +476,17 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
     }
 
     private func confirmExtractAll() {
-        let alert = AlertViewController(
-            title: String.LocalizationValue("Extract System Symbols"),
-            message: String.LocalizationValue(
-                "Extracting every system image takes several minutes and more than a gigabyte of storage."
-            )
-        ) { [weak self] context in
-            context.allowSimpleDispose()
-            context.addAction(title: String.LocalizationValue("Cancel")) { context.dispose() }
-            context.addAction(title: String.LocalizationValue("Extract"), attribute: .accent) {
-                context.dispose { self?.extractSystemSymbols() }
-            }
-        }
+        let alert = UIAlertController(
+            title: String(localized: "Extract System Symbols"),
+            message: String(
+                localized: "Extracting every system image takes several minutes and more than a gigabyte of storage."
+            ),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Extract"), style: .default) { [weak self] _ in
+            self?.extractSystemSymbols()
+        })
         present(alert, animated: true)
     }
 
@@ -483,23 +496,18 @@ final class SymbolsViewController: SelectionTableViewController, UIDocumentPicke
             deselectFinishedAction()
             return
         }
-        let alert = AlertViewController(
-            title: String.LocalizationValue("Delete System Symbols"),
-            message: String.LocalizationValue(
-                "System frames go back to addresses until you extract them again."
-            )
-        ) { [weak self] context in
-            context.allowSimpleDispose()
-            context.addAction(title: String.LocalizationValue("Cancel")) { context.dispose() }
-            context.addAction(title: String.LocalizationValue("Delete"), attribute: .accent) {
-                context.dispose {
-                    guard let self else { return }
-                    for build in builds {
-                        try? self.environment.systemSymbols.remove(build: build)
-                    }
-                }
+        let alert = UIAlertController(
+            title: String(localized: "Delete System Symbols"),
+            message: String(localized: "System frames go back to addresses until you extract them again."),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Delete"), style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            for build in builds {
+                try? self.environment.systemSymbols.remove(build: build)
             }
-        }
+        })
         present(alert, animated: true)
     }
 

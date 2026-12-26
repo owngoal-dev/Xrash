@@ -1,4 +1,3 @@
-import AlertController
 import UIKit
 
 /// The package replaced or removed the running copy (`ExecutableWatch`): old
@@ -27,17 +26,15 @@ final class UpdateNotice {
             presenter = presented
         }
         isPending = false
-        let alert = AlertViewController(
-            title: String.LocalizationValue("Xrash Was Updated or Removed"),
-            message: String.LocalizationValue("This copy of Xrash is no longer installed. Quit and open Xrash again."),
-        ) { context in
-            context.addAction(title: String.LocalizationValue("Later")) {
-                context.dispose()
-            }
-            context.addAction(title: String.LocalizationValue("Quit"), attribute: .accent) {
-                context.dispose { QuietExit.run() }
-            }
-        }
+        let alert = UIAlertController(
+            title: String(localized: "Xrash Was Updated or Removed"),
+            message: String(localized: "This copy of Xrash is no longer installed. Quit and open Xrash again."),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "Later"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Quit"), style: .default) { _ in
+            QuietExit.run()
+        })
         presenter.present(alert, animated: true)
     }
 }

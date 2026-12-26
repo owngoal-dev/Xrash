@@ -10,7 +10,6 @@
 		A50000000000000000000040 /* XrashKit in Frameworks */ = {isa = PBXBuildFile; productRef = A50000000000000000000041 /* XrashKit */; };
 		A50000000000000000000050 /* SnapKit in Frameworks */ = {isa = PBXBuildFile; productRef = A50000000000000000000051 /* SnapKit */; };
 		A50000000000000000000052 /* Then in Frameworks */ = {isa = PBXBuildFile; productRef = A50000000000000000000053 /* Then */; };
-		A50000000000000000000054 /* AlertController in Frameworks */ = {isa = PBXBuildFile; productRef = A50000000000000000000055 /* AlertController */; };
 		A50000000000000000000056 /* SPIndicator in Frameworks */ = {isa = PBXBuildFile; productRef = A50000000000000000000057 /* SPIndicator */; };
 		A51000000000000000000040 /* XrashProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = A51000000000000000000041 /* XrashProtocol */; };
 /* End PBXBuildFile section */
@@ -55,7 +54,6 @@
 				A50000000000000000000040 /* XrashKit in Frameworks */,
 				A50000000000000000000050 /* SnapKit in Frameworks */,
 				A50000000000000000000052 /* Then in Frameworks */,
-				A50000000000000000000054 /* AlertController in Frameworks */,
 				A50000000000000000000056 /* SPIndicator in Frameworks */,
 			);
 		};
@@ -112,7 +110,6 @@
 				A50000000000000000000041 /* XrashKit */,
 				A50000000000000000000051 /* SnapKit */,
 				A50000000000000000000053 /* Then */,
-				A50000000000000000000055 /* AlertController */,
 				A50000000000000000000057 /* SPIndicator */,
 			);
 			productName = Xrash;
@@ -182,7 +179,6 @@
 				A53000000000000000000001 /* XCLocalSwiftPackageReference "Packages/XrashKit" */,
 				A54000000000000000000001 /* XCRemoteSwiftPackageReference "SnapKit" */,
 				A54000000000000000000002 /* XCRemoteSwiftPackageReference "Then" */,
-				A54000000000000000000003 /* XCRemoteSwiftPackageReference "AlertController" */,
 				A54000000000000000000004 /* XCRemoteSwiftPackageReference "SPIndicator" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -526,14 +522,6 @@
 				minimumVersion = 3.0.0;
 			};
 		};
-		A54000000000000000000003 /* XCRemoteSwiftPackageReference "AlertController" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/Lakr233/AlertController";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 3.0.0;
-			};
-		};
 		A54000000000000000000004 /* XCRemoteSwiftPackageReference "SPIndicator" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/ivanvorobei/SPIndicator.git";
@@ -558,11 +546,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A54000000000000000000002 /* XCRemoteSwiftPackageReference "Then" */;
 			productName = Then;
-		};
-		A50000000000000000000055 /* AlertController */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = A54000000000000000000003 /* XCRemoteSwiftPackageReference "AlertController" */;
-			productName = AlertController;
 		};
 		A50000000000000000000057 /* SPIndicator */ = {
 			isa = XCSwiftPackageProductDependency;

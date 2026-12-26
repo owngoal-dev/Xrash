@@ -1,4 +1,3 @@
-import AlertController
 import SnapKit
 import Then
 import UIKit
@@ -55,9 +54,7 @@ final class WelcomeController: WelcomePageViewController {
         navigator.presentationController?.delegate = controller
     }
 
-    /// Ordered by how much a reader cares, most first. Spelled out as
-    /// `String.LocalizationValue` because this file imports AlertController,
-    /// where a bare literal at a `title:` is the mistake `make check` greps for.
+    /// Ordered by how much a reader cares, most first.
     private static let features: [Feature] = [
         .init(
             symbol: "doc.text.magnifyingglass",
@@ -125,7 +122,7 @@ final class WelcomeController: WelcomePageViewController {
     }
 
     private func setupContent() {
-        let icon = UIImageView(image: AlertControllerConfiguration.alertImage).then {
+        let icon = UIImageView(image: UIImage(named: "AppIconMark")).then {
             $0.contentMode = .scaleAspectFill
             $0.layer.cornerRadius = 14
             $0.layer.cornerCurve = .continuous

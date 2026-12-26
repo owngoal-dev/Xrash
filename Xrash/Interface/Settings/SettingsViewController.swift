@@ -1,4 +1,3 @@
-import AlertController
 import Combine
 import SafariServices
 import UIKit
@@ -217,19 +216,17 @@ final class SettingsViewController: SelectionTableViewController {
     }
 
     private func presentNotificationsRefused() {
-        let alert = AlertViewController(
-            title: String.LocalizationValue("Notifications Are Turned Off"),
-            message: String.LocalizationValue(
-                "Allow notifications for Xrash in Settings to know when a new report arrives."
-            )
-        ) { context in
-            context.addAction(title: String.LocalizationValue("Cancel")) { context.dispose() }
-            context.addAction(title: String.LocalizationValue("Open Settings"), attribute: .accent) {
-                context.dispose {
-                    URL(string: UIApplication.openSettingsURLString).map { UIApplication.shared.open($0) }
-                }
-            }
-        }
+        let alert = UIAlertController(
+            title: String(localized: "Notifications Are Turned Off"),
+            message: String(
+                localized: "Allow notifications for Xrash in Settings to know when a new report arrives."
+            ),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Open Settings"), style: .default) { _ in
+            URL(string: UIApplication.openSettingsURLString).map { UIApplication.shared.open($0) }
+        })
         present(alert, animated: true)
     }
 
@@ -260,30 +257,28 @@ final class SettingsViewController: SelectionTableViewController {
                 message: String.LocalizationValue("There are no reports to delete.")
             )
         }
-        let alert = AlertViewController(
-            title: String.LocalizationValue("Delete All Reports?"),
-            message: String.LocalizationValue(
-                "All reports are deleted. This cannot be undone."
-            )
-        ) { [weak self] context in
-            context.addAction(title: String.LocalizationValue("Cancel")) { context.dispose() }
-            context.addAction(title: String.LocalizationValue("Delete All"), attribute: .accent) {
-                context.dispose {
-                    guard let self else { return }
-                    guard let failed = await ReportDeletion.delete(ids, from: self, library: self.library) else {
-                        return
-                    }
-                    if failed.isEmpty {
-                        Toast.show(String(localized: "Reports Deleted"))
-                    } else {
-                        self.presentMessage(
-                            String.LocalizationValue("Unable to Delete Some Reports"),
-                            message: String.LocalizationValue("\(failed.count) of the reports could not be deleted.")
-                        )
-                    }
+        let alert = UIAlertController(
+            title: String(localized: "Delete All Reports?"),
+            message: String(localized: "All reports are deleted. This cannot be undone."),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Delete All"), style: .destructive) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard let failed = await ReportDeletion.delete(ids, from: self, library: self.library) else {
+                    return
+                }
+                if failed.isEmpty {
+                    Toast.show(String(localized: "Reports Deleted"))
+                } else {
+                    self.presentMessage(
+                        String.LocalizationValue("Unable to Delete Some Reports"),
+                        message: String.LocalizationValue("\(failed.count) of the reports could not be deleted.")
+                    )
                 }
             }
-        }
+        })
         present(alert, animated: true)
     }
 }

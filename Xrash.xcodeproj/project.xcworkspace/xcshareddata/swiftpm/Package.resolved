@@ -2,15 +2,6 @@
   "originHash" : "d6b316f8630692b5b72435f02433f7970f44cb6ab6e5f8de07a6fcb3a3c72497",
   "pins" : [
     {
-      "identity" : "alertcontroller",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/Lakr233/AlertController",
-      "state" : {
-        "revision" : "02806b7fb8424a609ddad9b5a60bb235c63e92cd",
-        "version" : "3.0.0"
-      }
-    },
-    {
       "identity" : "icli",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/owngoal-dev/icli.git",

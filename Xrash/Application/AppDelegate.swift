@@ -1,4 +1,3 @@
-import AlertController
 import UIKit
 import UserNotifications
 
@@ -15,10 +14,6 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         // Idempotent, and a no-op off Catalyst. Registered here rather than
         // lazily so a bundled helper exists before the first listing asks.
         MacLaunchAgent.shared.activate()
-        // The icon's own red, and the icon itself on every alert card — light
-        // and dark, rendered by Scripts/make-app-mark.swift.
-        AlertControllerConfiguration.accentColor = UIColor(named: "AccentColor") ?? .systemRed
-        AlertControllerConfiguration.alertImage = UIImage(named: "AppIconMark")
         return true
     }
 

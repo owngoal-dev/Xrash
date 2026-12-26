@@ -1,4 +1,3 @@
-import AlertController
 import SPIndicator
 import UIKit
 import XrashBundle
@@ -46,21 +45,19 @@ enum ReportShare {
         guard let systemFiles = bundle.manifest.systemFiles, !systemFiles.isEmpty else {
             return share(bundle, from: controller, source: source)
         }
-        let alert = AlertViewController(
-            title: String.LocalizationValue("This Report Includes System State"),
-            message: String.LocalizationValue("""
+        let alert = UIAlertController(
+            title: String(localized: "This Report Includes System State"),
+            message: String(localized: """
             Installed apps, packages, tweaks, running processes and services are included. \
             Review them before sharing.
             """),
-        ) { [weak controller] context in
-            context.addAction(title: String.LocalizationValue("Cancel")) { context.dispose() }
-            context.addAction(title: String.LocalizationValue("Share"), attribute: .accent) {
-                context.dispose {
-                    guard let controller else { return }
-                    Self.share(bundle, from: controller, source: source)
-                }
-            }
-        }
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Share"), style: .default) { [weak controller] _ in
+            guard let controller else { return }
+            Self.share(bundle, from: controller, source: source)
+        })
         controller.present(alert, animated: true)
     }
 

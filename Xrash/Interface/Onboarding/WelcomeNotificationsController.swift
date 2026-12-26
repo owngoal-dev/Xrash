@@ -1,4 +1,3 @@
-import AlertController
 import SnapKit
 import Then
 import UIKit
@@ -96,7 +95,7 @@ private final class WelcomeNoticePreview: UIView {
         layer.cornerCurve = .continuous
         isAccessibilityElement = false
 
-        let icon = UIImageView(image: AlertControllerConfiguration.alertImage).then {
+        let icon = UIImageView(image: UIImage(named: "AppIconMark")).then {
             $0.contentMode = .scaleAspectFill
             $0.layer.cornerRadius = 9
             $0.layer.cornerCurve = .continuous
