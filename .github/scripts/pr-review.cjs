@@ -13,6 +13,8 @@ const SEVERITIES = ['Blocker', 'Major', 'Minor', 'Nit'];
 const DECISIONS = ['pass', 'needs_changes', 'needs_clarification'];
 // Minor and Nit findings are advisory; only these keep a PR from passing.
 const BLOCKING_SEVERITIES = ['Blocker', 'Major'];
+// Verdicts that explicitly ask the author to update the PR description/context.
+const AWAITING_CONTEXT_VERDICTS = new Set(['needs_evidence', 'needs_clarification']);
 // Exactly one of these labels marks the latest review outcome of a PR.
 const VERDICT_LABELS = {
     pass: { name: 'auto-code-review:pass', color: '0e8a16', description: 'Xrash Bot: all review stages passed, no Blocker/Major findings' },
@@ -31,7 +33,7 @@ const LIMIT_LABEL = {
 const LIMIT_MARKER = '<!-- xrash-pr-review:limit -->';
 const META_PATTERN = /<!-- xrash-pr-review-meta:(\{[^\n]*\}) -->/;
 const HUNK_HEADER_PATTERN = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@(.*)$/;
-const ACTIVE_JOB_PATTERN = /^pr-review \((\d+)(?:\s*@\s*([a-f0-9]{7,40}))?\)/i;
+const ACTIVE_JOB_PATTERN = /^pr-review \((\d+)(?:\s*@\s*([a-f0-9]{7,40})(?:\/([a-f0-9]{6,16}))?)?\)/i;
 const ACTIVE_RUN_STATUSES = new Set(['queued', 'in_progress', 'waiting', 'pending']);
 
 function hash(value) {
@@ -67,6 +69,10 @@ function inputId(pull) {
 
 function contextId(pull) {
     return hash([pull.base_ref, pull.title, pull.body]).slice(0, 16);
+}
+
+function baseRefDigest(ref) {
+    return hash(String(ref || '')).slice(0, 6);
 }
 
 function normalizeHunkHeader(line) {
@@ -220,7 +226,7 @@ function isBotAuthor(user) {
 function isReleaseBranchPull(pull) {
     const headRepo = pull.head?.repo?.full_name;
     const baseRepo = pull.base?.repo?.full_name;
-    return Boolean(headRepo && baseRepo && headRepo === baseRepo && /^release\//.test(pull.head?.ref || ''));
+    return Boolean(headRepo && baseRepo && headRepo === baseRepo && /^release[-/]/.test(pull.head?.ref || ''));
 }
 
 function skipReason(pull, {
@@ -313,9 +319,12 @@ function checkLimit(reviews, { maxRounds = DEFAULT_MAX_ROUNDS, maxStage12 = DEFA
 }
 
 // Cooldown applies starting from the second follow-up (reviews.length >= 2) so the first
-// fix cycle stays immediate while rapid push loops are paced.
-function cooldownReason(reviews, cooldownMinutes, nowMs = Date.now()) {
-    if (!cooldownMinutes || reviews.length < 2) return null;
+// code-fix cycle stays immediate while rapid push loops are paced. For same-head context
+// follow-ups (without a target branch change), cooldown applies from the first follow-up
+// (reviews.length >= 1) so rapid description edits are bounded.
+function cooldownReason(reviews, cooldownMinutes, nowMs = Date.now(), { sameHead = false } = {}) {
+    const minReviews = sameHead ? 1 : 2;
+    if (!cooldownMinutes || reviews.length < minReviews) return null;
     const latestTs = Date.parse(reviews[0].submitted_at || reviews[0].created_at || '');
     if (!Number.isFinite(latestTs)) return null;
     const remainingMs = cooldownMinutes * 60_000 - (nowMs - latestTs);
@@ -492,8 +501,9 @@ async function listActiveReviewTargets(github, repo, {
                 if (!match) continue;
                 const prNumber = Number(match[1]);
                 const sha = match[2] ? match[2].toLowerCase() : null;
-                if (!active.has(prNumber)) active.set(prNumber, new Set());
-                active.get(prNumber).add(sha);
+                const baseId = match[3] ? match[3].toLowerCase() : null;
+                if (!active.has(prNumber)) active.set(prNumber, []);
+                active.get(prNumber).push({ sha, baseId });
             }
         }
     } catch (error) {
@@ -503,12 +513,17 @@ async function listActiveReviewTargets(github, repo, {
 }
 
 function isAlreadyActive(activeTargets, pull) {
-    const activeShas = activeTargets?.get(pull.number);
-    if (!activeShas || activeShas.size === 0) return false;
+    const activeEntries = activeTargets?.get(pull.number);
+    if (!activeEntries) return false;
     const headSha = String(pull.head?.sha || '').toLowerCase();
-    for (const sha of activeShas) {
-        if (sha === null) return true;
-        if (headSha && headSha.startsWith(sha)) return true;
+    const baseId = baseRefDigest(pull.base?.ref || '');
+    for (const entry of activeEntries) {
+        const sha = typeof entry === 'object' && entry !== null ? entry.sha : entry;
+        const entryBaseId = typeof entry === 'object' && entry !== null ? entry.baseId : null;
+        if (sha === null || sha === undefined) return true;
+        if (sha && headSha && headSha.startsWith(sha) && (!entryBaseId || entryBaseId === baseId)) {
+            return true;
+        }
     }
     return false;
 }
@@ -565,6 +580,7 @@ function reviewTarget(pull) {
     return {
         number: pull.number,
         head_sha: String(pull.head?.sha || '').slice(0, 7).toLowerCase(),
+        base_id: baseRefDigest(pull.base?.ref || ''),
     };
 }
 
@@ -574,9 +590,12 @@ async function evaluateAutoSkip({ github, request, core, pull, snapshot, reviews
     const latestMeta = parseReviewMeta(latest);
     const sameHead = latest.commit_id === snapshot.pull.head_sha;
     const targetChanged = Boolean(latestMeta.base_ref && latestMeta.base_ref !== snapshot.pull.base_ref);
+    const awaitingContext = AWAITING_CONTEXT_VERDICTS.has(latestMeta.verdict)
+        && Boolean(latestMeta.ctx) && latestMeta.ctx !== contextId(snapshot.pull);
 
-    if (!targetChanged) {
-        // Same commit: do not auto-re-review on title/description edits alone.
+    if (!targetChanged && !awaitingContext) {
+        // Same commit: do not auto-re-review on title/description edits alone unless the
+        // previous verdict asked for context (needs_evidence / needs_clarification).
         // Legacy unstructured reviews (verdict === null) remain context for a first structured review.
         if (sameHead && latestMeta.verdict) {
             const msg = latestMeta.verdict === 'pass'
@@ -601,7 +620,9 @@ async function evaluateAutoSkip({ github, request, core, pull, snapshot, reviews
     const limit = checkLimit(reviews, limits);
     if (limit) return { skip: null, limit };
 
-    const cooldown = cooldownReason(reviews, limits.cooldownMinutes, nowMs);
+    const cooldown = cooldownReason(reviews, limits.cooldownMinutes, nowMs, {
+        sameHead: sameHead && !targetChanged,
+    });
     if (cooldown) return { skip: cooldown, limit: null };
 
     return { skip: null, limit: null };
@@ -624,7 +645,7 @@ async function needsReview(github, repo, pull, env, options = {}) {
     const request = { ...repo, pull_number: pull.number };
     const reviews = await listBotReviews(github, request, env);
     if (!manual) {
-        if (hasReview(reviews, snapshot)) return { eligible: false, reason: 'these inputs have already been reviewed' };
+        if (hasReview(reviews.slice(0, 1), snapshot)) return { eligible: false, reason: 'these inputs have already been reviewed' };
         const limits = reviewLimits(env);
         const decision = await evaluateAutoSkip({
             github, request, core: options.core, pull, snapshot, reviews, limits,
@@ -755,7 +776,7 @@ async function prepareReview({ github, context, core, env = process.env, nowMs, 
     const reviews = allReviews.filter(review => !isLimitNotice(review));
 
     if (!manual) {
-        if (hasReview(reviews, snapshot)) return skip(core, 'these inputs have already been reviewed');
+        if (hasReview(reviews.slice(0, 1), snapshot)) return skip(core, 'these inputs have already been reviewed');
         const limits = reviewLimits(env);
         const decision = await evaluateAutoSkip({
             github, request, core, pull, snapshot, reviews, limits,
@@ -1068,9 +1089,10 @@ async function publishReview({
     const reason = staleReason(live);
     if (reason) return skip(core, reason);
     const existingReviews = await listBotReviews(github, request, env);
+    const competing = competingReviews(existingReviews, snapshot);
     const duplicate = snapshot.manual
-        ? hasCompetingReview(existingReviews, snapshot)
-        : (hasReview(existingReviews, snapshot) || hasSameHeadReview(competingReviews(existingReviews, snapshot), snapshot));
+        ? competing.length > 0
+        : (hasReview(competing, snapshot) || hasSameHeadReview(competing, snapshot));
     if (duplicate) {
         return skip(core, 'these inputs have already been reviewed');
     }
@@ -1132,7 +1154,7 @@ async function markReviewError({ github, context, core, env = process.env }) {
 }
 
 module.exports = {
-    VERDICT_LABELS, LIMIT_LABEL, LIMIT_MARKER, inputId, contextId, diffDigest, marker, metaMarker,
+    VERDICT_LABELS, LIMIT_LABEL, LIMIT_MARKER, inputId, contextId, baseRefDigest, diffDigest, marker, metaMarker,
     parseReviewMeta, botReviews, hasReview, hasSameHeadReview, hasCompetingReview, isReleaseBranchPull,
     listActiveReviewTargets, isAlreadyActive, checkLimit, cooldownReason, renderLimitNotice,
     discoverReviews, prepareReview, validateResult, verdict, changedLines, readDiff, readContextDiff,

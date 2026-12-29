@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const {
-    VERDICT_LABELS, LIMIT_LABEL, LIMIT_MARKER, inputId, contextId, diffDigest, marker, metaMarker,
+    VERDICT_LABELS, LIMIT_LABEL, LIMIT_MARKER, inputId, contextId, baseRefDigest, diffDigest, marker, metaMarker,
     parseReviewMeta, botReviews, hasReview, hasSameHeadReview, hasCompetingReview, isReleaseBranchPull,
     listActiveReviewTargets, isAlreadyActive, checkLimit, cooldownReason, renderLimitNotice,
     discoverReviews, prepareReview, validateResult, verdict, changedLines, readDiff, readContextDiff,
@@ -243,15 +243,15 @@ test('sorts inline findings by severity and supports removed-line anchors in one
     assert.equal(h.state.posts[0].comments[0].side, 'LEFT');
 });
 
-test('skips same-commit description edits automatically and allows manual context re-review', async t => {
+test('skips same-commit description edits after needs_changes automatically and allows manual context re-review', async t => {
     const h = harness(t);
     const initial = await h.prepare();
     assert.equal(initial.mode, 'initial');
-    h.state.reviews = [review({ body: renderReview(result('needs_clarification'), initial).body })];
+    h.state.reviews = [review({ body: renderReview(result('needs_changes'), initial).body })];
     assert.equal((await h.prepare()).skipped, true);
     assert.equal(h.state.outputs.should_review, 'false');
 
-    // Editing the description without pushing new commits must not trigger automatic re-review.
+    // Editing the description without pushing new commits must not trigger automatic re-review after needs_changes.
     h.state.pull.body += '\nThe target is the metadata search, not full-text search.';
     const autoSkip = await h.prepare();
     assert.equal(autoSkip.skipped, true);
@@ -270,6 +270,66 @@ test('skips same-commit description edits automatically and allows manual contex
     await h.publish(result());
     assert.match(h.state.posts[0].body, /follow-up after context changes/);
 });
+
+for (const [labelName, makeVerdictResult] of [
+    ['needs_evidence', () => result('pass', 'needs_evidence')],
+    ['needs_clarification', () => result('needs_clarification')],
+]) {
+    test(`description edits resolve ${labelName} automatically on same head or identical-diff amend, bounded by cooldown`, async t => {
+        const h = harness(t);
+        const initial = await h.prepare();
+        const prevReview = review({
+            id: 10,
+            commit_id: HEAD,
+            submitted_at: '2026-09-13T09:50:00Z',
+            body: renderReview(makeVerdictResult(), initial, { diffId: diffDigest(DIFF) }).body,
+        });
+        h.state.reviews = [prevReview];
+
+        // Unchanged description on same head stays skipped.
+        assert.equal((await h.prepare()).skipped, true);
+
+        // Unchanged description on an amended/rebased commit with identical diff stays skipped.
+        h.state.pull.head.sha = 'c'.repeat(40);
+        const unchangedDiffSkip = await h.prepare();
+        assert.equal(unchangedDiffSkip.skipped, true);
+        assert.match(unchangedDiffSkip.reason, /unchanged/);
+
+        // Restoring HEAD and editing the description unlocks automatic follow-up, bounded by cooldown from round 1.
+        h.state.pull.head.sha = HEAD;
+        h.state.pull.body += '\nAdded requested device screenshot and scope clarification.';
+        h.env.REVIEW_COOLDOWN_MINUTES = '30';
+        const withinCooldownMs = Date.parse('2026-09-13T10:00:00Z');
+        const cooled = await h.prepare({ nowMs: withinCooldownMs });
+        assert.equal(cooled.skipped, true);
+        assert.match(cooled.reason, /cooldown \(20m remaining\)/);
+
+        const dh = discoverHarness([h.state.pull], { [h.state.pull.number]: h.state.reviews });
+        const discCooled = await dh.discover({ REVIEW_COOLDOWN_MINUTES: '30' }, { nowMs: withinCooldownMs });
+        assert.deepEqual(discCooled.prs, []);
+        assert.match(discCooled.skipped[0].reason, /cooldown/);
+
+        // Once cooldown expires, both discover and prepare select the same-head description update, and publish succeeds.
+        const readyMs = Date.parse('2026-09-13T10:21:00Z');
+        const discReady = await dh.discover({ REVIEW_COOLDOWN_MINUTES: '30' }, { nowMs: readyMs });
+        assert.deepEqual(discReady.prs, [h.state.pull.number]);
+
+        const revised = await h.prepare({ nowMs: readyMs });
+        assert.equal(revised.mode, 'follow_up_context');
+        assert.equal(revised.previous_review.id, 10);
+        assert.equal(h.state.outputs.should_review, 'true');
+        await h.publish(result());
+        assert.equal(h.state.outputs.published, 'true');
+        assert.equal(h.state.posts.length, 1);
+        assert.match(h.state.posts[0].body, /follow-up after context changes/);
+
+        // Amended/rebased commit with identical diff AND edited description also re-reviews automatically.
+        h.state.pull.head.sha = 'c'.repeat(40);
+        const amendedWithDesc = await h.prepare({ nowMs: withinCooldownMs });
+        assert.equal(amendedWithDesc.mode, 'follow_up_commits');
+        assert.equal(h.state.outputs.should_review, 'true');
+    });
+}
 
 test('fingerprint includes title, body, head and target, excluding base-tip movement and policy edits', () => {
     const value = { head_sha: HEAD, base_sha: BASE, base_ref: 'main', title: 'Title', body: '' };
@@ -348,19 +408,20 @@ test('publication rechecks duplicates after the model finishes, including same-h
     assert.equal((await h.publish(result())).skipped, true);
     assert.equal(h.state.posts.length, 0);
 
-    // Force-push revert A -> B -> A (with edited body) must still publish because the old review of A
-    // predates snapshot.previous_review (B) and is not a competing concurrent run.
+    // Force-push revert A -> B -> A must still be discovered, prepared, and published even when
+    // title/body are completely unchanged, because the earlier review of A predates previous_review (B).
     const commitA = HEAD;
     const commitB = 'd'.repeat(40);
+    const unchangedBody = h.state.pull.body;
     const snapA = {
         mode: 'initial',
-        pull: { head_sha: commitA, base_ref: 'main', title: h.state.pull.title, body: 'old body' },
-        input_id: inputId({ head_sha: commitA, base_ref: 'main', title: h.state.pull.title, body: 'old body' }),
+        pull: { head_sha: commitA, base_ref: 'main', title: h.state.pull.title, body: unchangedBody },
+        input_id: inputId({ head_sha: commitA, base_ref: 'main', title: h.state.pull.title, body: unchangedBody }),
     };
     const snapB = {
         mode: 'follow_up_commits',
-        pull: { head_sha: commitB, base_ref: 'main', title: h.state.pull.title, body: 'old body' },
-        input_id: inputId({ head_sha: commitB, base_ref: 'main', title: h.state.pull.title, body: 'old body' }),
+        pull: { head_sha: commitB, base_ref: 'main', title: h.state.pull.title, body: unchangedBody },
+        input_id: inputId({ head_sha: commitB, base_ref: 'main', title: h.state.pull.title, body: unchangedBody }),
     };
     h.state.reviews = [
         review({
@@ -377,13 +438,29 @@ test('publication rechecks duplicates after the model finishes, including same-h
         }),
     ];
     h.state.pull.head.sha = commitA;
-    h.state.pull.body = 'new body after reverting to A';
+    const dhRevert = discoverHarness([h.state.pull], { [h.state.pull.number]: h.state.reviews });
+    assert.deepEqual((await dhRevert.discover()).prs, [h.state.pull.number]);
+
     const reverted = await h.prepare();
     assert.equal(reverted.mode, 'follow_up_commits');
     assert.equal(reverted.previous_review.id, 2);
     await h.publish(result());
     assert.equal(h.state.posts.length, 1);
     assert.equal(h.state.outputs.published, 'true');
+
+    // If a competing review for A lands after prepare, publication still skips to avoid duplicates.
+    const reverted2 = await h.prepare();
+    h.state.reviews = [
+        review({
+            id: 3,
+            commit_id: commitA,
+            submitted_at: '2026-09-13T03:00:00Z',
+            body: renderReview(result(), reverted2, { diffId: diffDigest(DIFF) }).body,
+        }),
+        ...h.state.reviews,
+    ];
+    assert.equal((await h.publish(result())).skipped, true);
+    assert.equal(h.state.posts.length, 1);
 });
 
 for (const change of [
@@ -1198,9 +1275,10 @@ test('cooldown skips rapid pushes from round 3 onward, allows fast round 2, and 
         submitted_at: '2026-09-13T09:50:00Z',
         body: '**⚠️ Needs changes** (1 Major)\n\n**Requirement — Pass**\n\n**Approach — Pass**\n\n*Xrash Bot*',
     });
-    // Round 2 (1 prior review, only 10m ago) runs immediately without waiting for cooldown.
+    // Round 2 (1 prior review, only 10m ago) runs immediately for new commits, but waits for same-head context updates.
     h.state.reviews = [r1];
     assert.equal(cooldownReason(h.state.reviews, 30, baseMs), null);
+    assert.match(cooldownReason(h.state.reviews, 30, baseMs, { sameHead: true }), /cooldown \(20m remaining\)/);
     await h.prepare({ nowMs: baseMs });
     assert.equal(h.state.outputs.should_review, 'true');
 
@@ -1351,10 +1429,11 @@ test('workflow_run discovery inspects only the triggering PR (same-repo, fork, a
             },
         },
     });
+    const mainBaseId = baseRefDigest('main');
     const resSame = await hSame.discover();
     assert.deepEqual(resSame.prs, [401]);
-    assert.deepEqual(resSame.targets, [{ number: 401, head_sha: '1111111' }]);
-    assert.equal(hSame.state.outputs.targets, JSON.stringify([{ number: 401, head_sha: '1111111' }]));
+    assert.deepEqual(resSame.targets, [{ number: 401, head_sha: '1111111', base_id: mainBaseId }]);
+    assert.equal(hSame.state.outputs.targets, JSON.stringify([{ number: 401, head_sha: '1111111', base_id: mainBaseId }]));
     assert.equal(hSame.state.listCalls, 0);
     assert.deepEqual(hSame.state.getCalls, [401]);
 
@@ -1375,7 +1454,7 @@ test('workflow_run discovery inspects only the triggering PR (same-repo, fork, a
     });
     const resFork = await hFork.discover();
     assert.deepEqual(resFork.prs, [402]);
-    assert.deepEqual(resFork.targets, [{ number: 402, head_sha: '2222222' }]);
+    assert.deepEqual(resFork.targets, [{ number: 402, head_sha: '2222222', base_id: mainBaseId }]);
     assert.equal(hFork.state.listParams[0].head, 'contributor:feat/fork-branch');
     assert.deepEqual(hFork.state.reviewCalls, [402]);
 
@@ -1411,9 +1490,15 @@ test('workflow_run discovery inspects only the triggering PR (same-repo, fork, a
     assert.equal(hPush.state.listCalls, 0);
 });
 
-test('discoverReviews skips PRs with an active review for the same commit, but selects newer commits to cancel stale runs', async () => {
-    const activePr = { ...pull(), number: 501, head: { sha: 'a'.repeat(40) } };
-    const updatedPr = { ...pull(), number: 502, head: { sha: 'd'.repeat(40) } };
+test('discoverReviews skips PRs with an active review for the same commit and base, but selects newer commits or retargets', async () => {
+    const mainBaseId = baseRefDigest('main');
+    const releaseBaseId = baseRefDigest('release');
+    assert.match(mainBaseId, /^[a-f0-9]{6}$/);
+    assert.notEqual(mainBaseId, releaseBaseId);
+
+    const activePr = { ...pull(), number: 501, head: { sha: 'a'.repeat(40) }, base: { sha: BASE, ref: 'main' } };
+    const updatedPr = { ...pull(), number: 502, head: { sha: 'd'.repeat(40) }, base: { sha: BASE, ref: 'main' } };
+    const retargetedPr = { ...pull(), number: 504, head: { sha: 'e'.repeat(40) }, base: { sha: BASE, ref: 'release' } };
     const queriedStatuses = [];
     const actions = {
         listWorkflowRuns: async ({ status }) => {
@@ -1435,29 +1520,35 @@ test('discoverReviews skips PRs with an active review for the same commit, but s
             return {
                 data: {
                     jobs: [
-                        { name: 'pr-review (501 @ aaaaaaa)', status: 'in_progress' },
-                        { name: 'pr-review (502 @ bbbbbbb)', status: 'in_progress' },
-                        { name: 'pr-review (503 @ ccccccc)', status: 'completed' },
+                        { name: `pr-review (501 @ aaaaaaa/${mainBaseId})`, status: 'in_progress' },
+                        { name: `pr-review (502 @ bbbbbbb/${mainBaseId})`, status: 'in_progress' },
+                        { name: `pr-review (503 @ ccccccc/${mainBaseId})`, status: 'completed' },
+                        { name: `pr-review (504 @ eeeeeee/${mainBaseId})`, status: 'in_progress' },
+                        { name: 'pr-review (505 @ fffffff)', status: 'in_progress' },
+                        { name: 'pr-review (506)', status: 'queued' },
                     ],
                 },
             };
         },
     };
-    const h = discoverHarness([activePr, updatedPr], {}, {}, {
+    const h = discoverHarness([activePr, updatedPr, retargetedPr], {}, {}, {
         context: { runId: 999 },
         actions,
     });
     const res = await h.discover();
     assert.deepEqual(queriedStatuses, ['in_progress', 'queued']);
-    assert.deepEqual(res.prs, [502]);
-    assert.deepEqual(res.targets, [{ number: 502, head_sha: 'ddddddd' }]);
+    assert.deepEqual(res.prs, [502, 504]);
+    assert.deepEqual(res.targets, [
+        { number: 502, head_sha: 'ddddddd', base_id: mainBaseId },
+        { number: 504, head_sha: 'eeeeeee', base_id: releaseBaseId },
+    ]);
     assert.equal(res.skipped.length, 1);
     assert.equal(res.skipped[0].number, 501);
     assert.match(res.skipped[0].reason, /already in progress/);
     // Active PR skipped before querying listReviews.
-    assert.deepEqual(h.state.reviewCalls, [502]);
+    assert.deepEqual(h.state.reviewCalls, [502, 504]);
 
-    // Verify helper directly with legacy job name (without SHA) and API failure fail-open.
+    // Verify helper directly with new format, SHA-only format, legacy format, and API failure fail-open.
     const activeMap = await listActiveReviewTargets(
         { rest: { actions } },
         { owner: 'owngoal-dev', repo: 'Xrash' },
@@ -1465,6 +1556,10 @@ test('discoverReviews skips PRs with an active review for the same commit, but s
     );
     assert.equal(isAlreadyActive(activeMap, activePr), true);
     assert.equal(isAlreadyActive(activeMap, updatedPr), false);
+    assert.equal(isAlreadyActive(activeMap, retargetedPr), false);
+    assert.equal(isAlreadyActive(activeMap, { ...pull(), number: 505, head: { sha: 'f'.repeat(40) }, base: { sha: BASE, ref: 'release' } }), true);
+    assert.equal(isAlreadyActive(activeMap, { ...pull(), number: 506, head: { sha: '9'.repeat(40) }, base: { sha: BASE, ref: 'release' } }), true);
+    assert.equal(isAlreadyActive(new Map([[501, [{ sha: null, baseId: null }]]]), activePr), true);
     assert.equal(isAlreadyActive(new Map([[501, new Set([null])]]), activePr), true);
 
     const failOpen = await listActiveReviewTargets(
@@ -1481,35 +1576,58 @@ test('discoverReviews skips PRs with an active review for the same commit, but s
     assert.equal(failOpen.size, 0);
 });
 
-test('same-repo release/* branches are skipped automatically while fork release/* and manual runs are allowed', async t => {
-    const releasePr = {
+test('same-repo release-* and release/* branches are skipped automatically while fork release branches and manual runs are allowed', async t => {
+    const releaseDashPr = {
         ...pull(),
         number: 601,
-        head: { sha: HEAD, ref: 'release/version-3.5.1', repo: { full_name: 'owngoal-dev/Xrash' } },
+        head: { sha: HEAD, ref: 'release-0.5.10', repo: { full_name: 'owngoal-dev/Xrash' } },
         base: { sha: BASE, ref: 'main', repo: { full_name: 'owngoal-dev/Xrash' } },
     };
-    const forkReleasePr = {
+    const releaseSlashPr = {
         ...pull(),
         number: 602,
+        head: { sha: HEAD, ref: 'release/version-0.5.10', repo: { full_name: 'owngoal-dev/Xrash' } },
+        base: { sha: BASE, ref: 'main', repo: { full_name: 'owngoal-dev/Xrash' } },
+    };
+    const forkReleaseDashPr = {
+        ...pull(),
+        number: 603,
+        head: { sha: HEAD, ref: 'release-0.5.10', repo: { full_name: 'contributor/Xrash' } },
+        base: { sha: BASE, ref: 'main', repo: { full_name: 'owngoal-dev/Xrash' } },
+    };
+    const forkReleaseSlashPr = {
+        ...pull(),
+        number: 604,
         head: { sha: HEAD, ref: 'release/my-patch', repo: { full_name: 'contributor/Xrash' } },
         base: { sha: BASE, ref: 'main', repo: { full_name: 'owngoal-dev/Xrash' } },
     };
-    assert.equal(isReleaseBranchPull(releasePr), true);
-    assert.equal(isReleaseBranchPull(forkReleasePr), false);
+    const nonReleasePr = {
+        ...pull(),
+        number: 605,
+        head: { sha: HEAD, ref: 'release_notes', repo: { full_name: 'owngoal-dev/Xrash' } },
+        base: { sha: BASE, ref: 'main', repo: { full_name: 'owngoal-dev/Xrash' } },
+    };
+    assert.equal(isReleaseBranchPull(releaseDashPr), true);
+    assert.equal(isReleaseBranchPull(releaseSlashPr), true);
+    assert.equal(isReleaseBranchPull(forkReleaseDashPr), false);
+    assert.equal(isReleaseBranchPull(forkReleaseSlashPr), false);
+    assert.equal(isReleaseBranchPull(nonReleasePr), false);
 
-    const dh = discoverHarness([releasePr, forkReleasePr]);
+    const dh = discoverHarness([releaseDashPr, releaseSlashPr, forkReleaseDashPr, forkReleaseSlashPr, nonReleasePr]);
     const auto = await dh.discover();
-    assert.deepEqual(auto.prs, [602]);
-    assert.match(auto.skipped[0].reason, /release branch/);
-    assert.deepEqual(dh.state.reviewCalls, [602]);
+    assert.deepEqual(auto.prs, [603, 604, 605]);
+    assert.equal(auto.skipped.length, 2);
+    assert.match(auto.skipped[0].reason, /release branch \(release-0\.5\.10\)/);
+    assert.match(auto.skipped[1].reason, /release branch \(release\/version-0\.5\.10\)/);
+    assert.deepEqual(dh.state.reviewCalls, [603, 604, 605]);
 
-    // Manual dispatch can still review a same-repo release/* PR if requested explicitly.
-    const manual = await dh.discover({ PR_NUMBER: '601' });
-    assert.deepEqual(manual.prs, [601]);
+    // Manual dispatch can still review a same-repo release-* or release/* PR if requested explicitly.
+    assert.deepEqual((await dh.discover({ PR_NUMBER: '601' })).prs, [601]);
+    assert.deepEqual((await dh.discover({ PR_NUMBER: '602' })).prs, [602]);
 
     // prepareReview also enforces release branch skip unless MANUAL_RUN is set.
     const h = harness(t);
-    h.state.pull = structuredClone(releasePr);
+    h.state.pull = structuredClone(releaseDashPr);
     const prepSkip = await h.prepare();
     assert.equal(prepSkip.skipped, true);
     assert.match(prepSkip.reason, /release branch/);
